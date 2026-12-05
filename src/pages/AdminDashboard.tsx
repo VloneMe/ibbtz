@@ -268,17 +268,17 @@ export default function AdminDashboard() {
             <table className="w-full text-sm">
               <thead className="text-left text-ink-muted bg-sand/60">
                 <tr>
-                  {['Reference', 'Name', 'Contact', 'Organisation', 'Type', 'Email', 'Payment', ''].map((h) => (
-                    <th key={h} className={`px-4 py-3 font-semibold whitespace-nowrap ${h ? '' : 'sticky right-0 bg-sand'}`}>{h || <span className="sr-only">Delete</span>}</th>
+                  {['Reference', 'Name', 'Contact', 'Organisation', 'Type', 'Email', 'Payment'].map((h) => (
+                    <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {loading && rows.length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-10 text-center text-ink-muted"><Loader2 className="h-5 w-5 animate-spin inline mr-2" />Loading...</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-10 text-center text-ink-muted"><Loader2 className="h-5 w-5 animate-spin inline mr-2" />Loading...</td></tr>
                 )}
                 {!loading && filtered.length === 0 && (
-                  <tr><td colSpan={8} className="px-4 py-10 text-center text-ink-muted">{rows.length ? 'No registrations match your search.' : 'No registrations yet.'}</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-10 text-center text-ink-muted">{rows.length ? 'No registrations match your search.' : 'No registrations yet.'}</td></tr>
                 )}
                 {filtered.map((r) => {
                   const { answers, other } = parseInterests(r.interests);
@@ -293,6 +293,20 @@ export default function AdminDashboard() {
                       </button>
                       {r.legacy_reference && <div className="mt-0.5 text-[11px] whitespace-nowrap" title="Reference quoted in the first confirmation email">was {r.legacy_reference}</div>}
                       <div className="mt-1 text-[11px] whitespace-nowrap" title={`Submitted ${fmtDate(r.created_at)}`}>{fmtDate(r.created_at)}</div>
+                      <div className="mt-2">
+                      {pendingDelete === r.id ? (
+                        <span className="flex flex-col items-start gap-1">
+                          <span className="text-[11px] text-ink-muted">Delete {r.reference}?<br />This can't be undone.</span>
+                          <button onClick={() => remove(r.id)} className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-xs">Yes, delete</button>
+                          <button onClick={() => setPendingDelete(null)} className="px-2 py-1 rounded bg-sand hover:bg-stone text-xs">Cancel</button>
+                        </span>
+                      ) : (
+                        <button onClick={() => setPendingDelete(r.id)} aria-label={`Delete ${r.full_name}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50">
+                          <Trash2 className="h-3.5 w-3.5" />Delete
+                        </button>
+                      )}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-ink">{r.full_name}</div>
@@ -366,24 +380,10 @@ export default function AdminDashboard() {
                         )}
                       </div>
                     </td>
-                    <td className="sticky right-0 border-l border-stone bg-white px-3 py-3 whitespace-nowrap">
-                      {pendingDelete === r.id ? (
-                        <span className="flex flex-col items-start gap-1">
-                          <span className="text-[11px] text-ink-muted">Delete {r.reference}?<br />This can't be undone.</span>
-                          <button onClick={() => remove(r.id)} className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-xs">Yes, delete</button>
-                          <button onClick={() => setPendingDelete(null)} className="px-2 py-1 rounded bg-sand hover:bg-stone text-xs">Cancel</button>
-                        </span>
-                      ) : (
-                        <button onClick={() => setPendingDelete(r.id)} aria-label={`Delete ${r.full_name}`}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50">
-                          <Trash2 className="h-3.5 w-3.5" />Delete
-                        </button>
-                      )}
-                    </td>
                   </tr>
                   {isOpen && (
                     <tr className="bg-sand/30">
-                      <td colSpan={8} className="px-6 py-5">
+                      <td colSpan={7} className="px-6 py-5">
                         {answered === 0 ? (
                           <p className="text-sm text-ink-muted">This registrant did not answer the interest questions.</p>
                         ) : (
