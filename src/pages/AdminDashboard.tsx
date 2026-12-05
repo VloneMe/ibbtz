@@ -107,7 +107,7 @@ export default function AdminDashboard() {
   const signOut = () => { adminAuth.clear(); setSignedIn(false); setRows([]); setStats(null); };
 
   const remove = async (id: number) => {
-    try { await adminApi.remove(id); setPendingDelete(null); await load(); }
+    try { await adminApi.remove(id); setPendingDelete(null); setError(null); setNotice('Registration deleted.'); await load(); }
     catch (err) { setError((err as ApiError).message); }
   };
 
@@ -269,7 +269,7 @@ export default function AdminDashboard() {
               <thead className="text-left text-ink-muted bg-sand/60">
                 <tr>
                   {['Reference', 'Name', 'Contact', 'Organisation', 'Type', 'Email', 'Payment', ''].map((h) => (
-                    <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>
+                    <th key={h} className={`px-4 py-3 font-semibold whitespace-nowrap ${h ? '' : 'sticky right-0 bg-sand'}`}>{h || <span className="sr-only">Delete</span>}</th>
                   ))}
                 </tr>
               </thead>
@@ -366,15 +366,17 @@ export default function AdminDashboard() {
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="sticky right-0 border-l border-stone bg-white px-3 py-3 whitespace-nowrap">
                       {pendingDelete === r.id ? (
-                        <span className="flex gap-1">
-                          <button onClick={() => remove(r.id)} className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-xs">Confirm</button>
+                        <span className="flex flex-col items-start gap-1">
+                          <span className="text-[11px] text-ink-muted">Delete {r.reference}?<br />This can't be undone.</span>
+                          <button onClick={() => remove(r.id)} className="px-2 py-1 rounded bg-red-600 hover:bg-red-500 text-white text-xs">Yes, delete</button>
                           <button onClick={() => setPendingDelete(null)} className="px-2 py-1 rounded bg-sand hover:bg-stone text-xs">Cancel</button>
                         </span>
                       ) : (
-                        <button onClick={() => setPendingDelete(r.id)} title="Delete" className="p-1.5 rounded text-ink-muted hover:text-red-600 hover:bg-red-500/10">
-                          <Trash2 className="h-4 w-4" />
+                        <button onClick={() => setPendingDelete(r.id)} aria-label={`Delete ${r.full_name}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50">
+                          <Trash2 className="h-3.5 w-3.5" />Delete
                         </button>
                       )}
                     </td>
