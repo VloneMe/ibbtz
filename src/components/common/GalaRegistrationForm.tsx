@@ -13,7 +13,7 @@ import {
   REGISTRATION_TYPES, PAYMENT_METHODS, AMOUNTS,
   type GalaRegistrationInput,
 } from '@/services/galaApi';
-import { MOBILE_MONEY_PAYBILLS, PAYMENT_ACCOUNT_NAME } from '@/data/paymentDetails';
+import { MOBILE_MONEY_PAYBILLS, PAYMENT_ACCOUNT_NAME, PAYMENT_SUPPORT_PHONES } from '@/data/paymentDetails';
 
 const inputClass = (hasError: boolean) =>
   `field ${hasError ? 'border-red-500' : ''}`;
@@ -311,6 +311,7 @@ function PayBillDetails() {
         ))}
       </dl>
       <p className="mt-3 text-xs leading-relaxed text-ink-muted">All payments are made through Pay Bill on either network. Keep your transaction message; our team confirms your registration by email.</p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-muted">Payment issue? Call {PAYMENT_SUPPORT_PHONES.map((p, i) => (<span key={p.tel}>{i > 0 && ' or '}<a href={`tel:${p.tel}`} className="whitespace-nowrap font-semibold text-navy">{p.display}</a></span>))}</p>
     </div>
   );
 }

@@ -14,6 +14,14 @@ const AMOUNT_BY_TYPE = { 'Individual': 'Tsh 150,000', 'Corporate Table': 'Tsh 2,
 
 export const CONTACT_EMAIL = 'ibb@impactadvisory.co.tz';
 export const CONTACT_PHONE = '+255 748 111 183';
+/** Who to call about a payment problem. */
+export const PAYMENT_SUPPORT_PHONES = [
+  { display: '0753 111 176', tel: '+255753111176' },
+  { display: '0784 242 486', tel: '+255784242486' },
+];
+export const paymentSupportText = () => PAYMENT_SUPPORT_PHONES.map((p) => p.display).join(' or ');
+export const paymentSupportHtml = (color) => PAYMENT_SUPPORT_PHONES
+  .map((p) => `<a href="tel:${p.tel}" style="color:${color};font-weight:600;text-decoration:none;white-space:nowrap;">${p.display}</a>`).join(' or ');
 const SITE_URL = 'https://ibbplus.com';
 
 /** "KELVIN RAPHAEL" -> "Kelvin Raphael"; names typed in normal or mixed case are left as entered. */
@@ -135,6 +143,7 @@ export function buildConfirmationEmail(reg) {
                 </tr>
               </table>
               <p style="margin:20px 0 0;font-size:15px;line-height:1.7;">Once you have paid, please reply to this email with your transaction confirmation message and your reference <strong>${escapeHtml(ref)}</strong>. Our team will confirm your registration.</p>
+              <p style="margin:12px 0 0;font-size:15px;line-height:1.7;">Any issue with your payment? Call ${paymentSupportHtml(navy)}.</p>
             </td>
           </tr>
           <tr>
@@ -173,6 +182,7 @@ export function buildConfirmationEmail(reg) {
     ...PAYBILLS.map((p) => `${p.network} Pay Bill: ${p.number}`),
     '',
     `Once you have paid, please reply to this email with your transaction confirmation message and your reference ${ref}. Our team will confirm your registration.`,
+    `Any issue with your payment? Call ${paymentSupportText()}.`,
     '',
     `Questions? ${CONTACT_EMAIL} or ${CONTACT_PHONE}.`,
     '',

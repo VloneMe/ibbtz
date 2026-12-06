@@ -1,6 +1,6 @@
 // Payment reminder for registrants who have not paid yet. Same look as the confirmation email.
 
-import { sendEmail, escapeHtml, displayName, reference, PAYMENT_ACCOUNT_NAME, PAYBILLS, CONTACT_EMAIL, CONTACT_PHONE } from './email.js';
+import { sendEmail, escapeHtml, displayName, reference, PAYMENT_ACCOUNT_NAME, PAYBILLS, CONTACT_EMAIL, CONTACT_PHONE, paymentSupportHtml, paymentSupportText } from './email.js';
 
 const SITE_URL = 'https://ibbplus.com';
 const AMOUNT_BY_TYPE = { 'Individual': 'Tsh 150,000', 'Corporate Table': 'Tsh 2,000,000' };
@@ -85,6 +85,7 @@ export function buildReminderEmail(reg) {
               </table>
               <p style="margin:20px 0 0;font-size:15px;line-height:1.7;">Once you have paid, please reply to this email with your transaction confirmation message and your reference <strong>${escapeHtml(ref)}</strong>. We will then send your personal invitation.</p>
               <p style="margin:12px 0 0;font-size:14px;line-height:1.7;color:${muted};">If you have already paid, thank you. Please reply with your transaction message so we can confirm your place.</p>
+              <p style="margin:12px 0 0;font-size:15px;line-height:1.7;">Any issue with your payment? Call ${paymentSupportHtml(navy)}.</p>
             </td>
           </tr>
           <tr>
@@ -121,6 +122,7 @@ export function buildReminderEmail(reg) {
     '',
     `Once you have paid, please reply to this email with your transaction confirmation message and your reference ${ref}. We will then send your personal invitation.`,
     'If you have already paid, thank you. Please reply with your transaction message so we can confirm your place.',
+    `Any issue with your payment? Call ${paymentSupportText()}.`,
     '',
     `Questions? ${CONTACT_EMAIL} or ${CONTACT_PHONE}.`,
     '',

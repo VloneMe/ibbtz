@@ -3,7 +3,7 @@ import { Container } from '../common/Container';
 import Reveal from '@/components/common/Reveal';
 import GalaRegistrationForm from '@/components/common/GalaRegistrationForm';
 import hero from '@/assets/photos/hero.jpg';
-import { MOBILE_MONEY_PAYBILLS, PAYMENT_ACCOUNT_NAME } from '@/data/paymentDetails';
+import { MOBILE_MONEY_PAYBILLS, PAYMENT_ACCOUNT_NAME, PAYMENT_SUPPORT_PHONES } from '@/data/paymentDetails';
 
 const tiers = [
   { title: 'Individual', price: 'Tsh 150,000', text: 'One seat at the awards breakfast and ceremony.' },
@@ -56,6 +56,7 @@ export default function GalaRegistration() {
                   </div>
                 ))}
               </dl>
+              <p className="mt-3 text-sm leading-relaxed text-ink-muted">Payment issue? Call {PAYMENT_SUPPORT_PHONES.map((p, i) => (<span key={p.tel}>{i > 0 && ' or '}<a href={`tel:${p.tel}`} className="whitespace-nowrap font-semibold text-navy">{p.display}</a></span>))}</p>
               <p className="mt-6 text-sm leading-relaxed text-ink-muted">Questions? <a href="mailto:ibb@impactadvisory.co.tz" className="font-semibold text-navy">ibb@impactadvisory.co.tz</a></p>
             </Reveal>
           </div>
