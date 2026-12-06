@@ -6,6 +6,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GALA_QUESTIONS, OTHER } from './questions.js';
 import { sendConfirmationEmail } from './email.js';
+import { sendReminderEmail, buildReminderEmail } from './reminder.js';
 import { guestFormPage, guestLinkInactivePage, guestAlreadyListedPage } from './guestForm.js';
 import { sendInvitationEmail, buildInvitationPage, inactiveInvitationPage, qrPng, newInviteToken, isInviteToken } from './invitation.js';
 
@@ -85,6 +86,10 @@ db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_gala_invite_token ON gala_registr
 if (!columns.includes('complimentary')) db.exec(`ALTER TABLE gala_registrations ADD COLUMN complimentary INTEGER NOT NULL DEFAULT 0`);
 const GUEST_PAYMENT_METHOD = 'Invited guest';
 // Where a guest came from: 'admin' (added in the dashboard) or 'link' (signed up through the guest link).
+// Payment reminders: how many were sent, when the last one went, and its outcome.
+for (const [col, type] of [['reminder_count', 'INTEGER NOT NULL DEFAULT 0'], ['reminder_sent_at', 'TEXT'], ['reminder_status', 'TEXT']]) {
+  if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
+}
 if (!columns.includes('guest_source')) db.exec(`ALTER TABLE gala_registrations ADD COLUMN guest_source TEXT`);
 
 const insertStmt = db.prepare(`
@@ -124,6 +129,17 @@ async function sendInvitationAndRecord(reg) {
 }
 const rsvpStmt = db.prepare(`UPDATE gala_registrations SET rsvp_status = ?, rsvp_at = ? WHERE id = ?`);
 const RSVP_RESPONSES = ['attending', 'declined'];
+const reminderOkStmt = db.prepare(`UPDATE gala_registrations SET reminder_status = 'sent', reminder_sent_at = ?, reminder_count = reminder_count + 1 WHERE id = ?`);
+const reminderFailStmt = db.prepare(`UPDATE gala_registrations SET reminder_status = ? WHERE id = ?`);
+const needsReminder = (r) => !r.paid_at && !r.complimentary;
+/** Sends a payment reminder and records the outcome. */
+async function sendReminderAndRecord(reg) {
+  const r = await sendReminderEmail(reg);
+  if (r.ok) reminderOkStmt.run(new Date().toISOString(), reg.id);
+  else reminderFailStmt.run(`failed: ${r.error}`.slice(0, 300), reg.id);
+  console.log(`[reminder] registration #${reg.id} ${reg.reference} ${r.ok ? `sent (${r.id})` : `failed: ${r.error}`}`);
+  return r;
+}
 const deleteStmt = db.prepare(`DELETE FROM gala_registrations WHERE id = ?`);
 
 // ---------------------------------------------------------------------------
@@ -314,7 +330,7 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
   const rows = listStmt.all();
-  const base = ['reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source'];
+  const base = ['reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at'];
   const qCols = GALA_QUESTIONS.map((q) => `q${q.number}_${q.id}`);
   const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rowValues = (r) => {
@@ -364,6 +380,36 @@ app.post('/api/admin/registrations/:id/paid', requireAdmin, rateLimit({ windowMs
 
 app.get('/api/admin/guest-link', requireAdmin, (_req, res) =>
   res.json({ success: true, url: GUEST_INVITE_CODE ? `${SITE_URL}/rsvp/${GUEST_INVITE_CODE}` : null }));
+
+// Payment reminders to everyone registered but not yet paid (invited guests excluded).
+// Anyone reminded in the last 12 hours is skipped, so a double click never sends twice.
+const REMINDER_GAP_MS = 12 * 60 * 60 * 1000;
+app.post('/api/admin/reminders', requireAdmin, rateLimit({ windowMs: 60_000, max: 3 }), async (_req, res) => {
+  const due = listStmt.all().filter(needsReminder);
+  let sent = 0, skipped = 0; const failed = [];
+  for (const reg of due) {
+    if (reg.reminder_sent_at && Date.now() - Date.parse(reg.reminder_sent_at) < REMINDER_GAP_MS) { skipped++; continue; }
+    const r = await sendReminderAndRecord(reg);
+    if (r.ok) sent++; else failed.push(`${reg.reference}: ${r.error}`);
+    await new Promise((ok) => setTimeout(ok, 600)); // stay under the email provider's rate limit
+  }
+  const parts = [`Payment reminder sent to ${sent} registrant${sent === 1 ? '' : 's'}`];
+  if (skipped) parts.push(`${skipped} skipped (already reminded in the last 12 hours)`);
+  if (failed.length) parts.push(`${failed.length} failed: ${failed.join('; ')}`);
+  res.status(failed.length && !sent ? 502 : 200).json({ success: !failed.length, message: parts.join('. ') + '.', sent, skipped, failed });
+});
+app.post('/api/admin/registrations/:id/reminder', requireAdmin, rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  if (!needsReminder(reg)) return res.status(409).json({ success: false, message: 'Only unpaid registrants get payment reminders', data: reg });
+  const r = await sendReminderAndRecord(reg);
+  const row = getStmt.get(reg.id);
+  if (!r.ok) return res.status(502).json({ success: false, message: `Reminder not sent: ${r.error}`, data: row });
+  res.json({ success: true, message: `Payment reminder sent to ${reg.email}`, data: row });
+});
+app.get('/api/admin/reminders/preview', requireAdmin, (_req, res) => {
+  const sample = listStmt.all().find(needsReminder) || { id: 0, ref_no: 101, full_name: 'Sample Registrant', registration_type: 'Individual', amount: 'Tsh 150,000' };
+  res.set('Cache-Control', 'no-store').type('html').send(buildReminderEmail(sample).html);
+});
 
 // Add an invited guest (no payment) and email their invitation straight away.
 app.post('/api/admin/guests', requireAdmin, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {

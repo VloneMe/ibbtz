@@ -44,6 +44,9 @@ export interface GalaRegistration {
   rsvp_at: string | null;
   complimentary: number;
   guest_source: 'admin' | 'link' | null;
+  reminder_count: number;
+  reminder_sent_at: string | null;
+  reminder_status: string | null;
   created_at: string;
 }
 
@@ -136,6 +139,10 @@ export const adminApi = {
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/email`, { method: 'POST' }, true),
   addGuest: (data: GuestInput) =>
     request<{ success: true; message: string; data: GalaRegistration }>('/admin/guests', { method: 'POST', body: JSON.stringify(data) }, true),
+  sendReminders: () => request<{ success: boolean; message: string; sent: number; skipped: number; failed: string[] }>('/admin/reminders', { method: 'POST' }, true),
+  sendReminder: (id: number) =>
+    request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/reminder`, { method: 'POST' }, true),
+  reminderPreviewUrl: () => `${API_BASE}/admin/reminders/preview?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   guestLink: () => request<{ success: true; url: string | null }>('/admin/guest-link', {}, true),
   csvUrl: () => `${API_BASE}/admin/registrations.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
 };

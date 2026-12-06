@@ -4,7 +4,7 @@ import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, User, Building2, Wallet, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2 } from 'lucide-react';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, User, Building2, Wallet, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink } from 'lucide-react';
 import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -82,11 +82,20 @@ export default function AdminDashboard() {
   const [pendingEmail, setPendingEmail] = useState<number | null>(null);
   const [sendingEmail, setSendingEmail] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  type PayAction = 'paid' | 'invite' | 'unpaid';
+  type PayAction = 'paid' | 'invite' | 'unpaid' | 'remind';
   const [pendingPay, setPendingPay] = useState<{ id: number; action: PayAction } | null>(null);
   const [busyPay, setBusyPay] = useState<number | null>(null);
 
   const [showGuestForm, setShowGuestForm] = useState(false);
+  const [showReminder, setShowReminder] = useState(false);
+  const [sendingReminders, setSendingReminders] = useState(false);
+  const unpaid = useMemo(() => rows.filter((r) => !r.paid_at && !r.complimentary), [rows]);
+  const sendReminders = async () => {
+    setSendingReminders(true); setError(null); setNotice(null);
+    try { const res = await adminApi.sendReminders(); setNotice(res.message); setShowReminder(false); }
+    catch (err) { const e = err as ApiError; if (e.status === 401) setSignedIn(false); else setError(e.message); }
+    finally { setSendingReminders(false); await load(); }
+  };
 
   useEffect(() => { document.title = 'IBA Registrations | Admin | IBB+'; }, []);
 
@@ -127,7 +136,7 @@ export default function AdminDashboard() {
   const runPayAction = async (id: number, action: PayAction) => {
     setBusyPay(id); setPendingPay(null); setError(null); setNotice(null);
     try {
-      const call = action === 'paid' ? adminApi.markPaid : action === 'invite' ? adminApi.sendInvitation : adminApi.markUnpaid;
+      const call = action === 'paid' ? adminApi.markPaid : action === 'invite' ? adminApi.sendInvitation : action === 'remind' ? adminApi.sendReminder : adminApi.markUnpaid;
       const res = await call(id);
       setNotice(res.message);
       await load();
@@ -164,8 +173,11 @@ export default function AdminDashboard() {
             <h1 className="font-display text-3xl font-semibold text-navy">IBA Registrations</h1>
             <p className="text-ink-muted text-sm">Impact Business Awards sign-ups submitted on ibbplus.com</p>
           </div>
-          <div className="flex gap-2">
-            <Button onClick={() => { setShowGuestForm((v) => !v); setNotice(null); }} className="btn-primary">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => { setShowReminder((v) => !v); setShowGuestForm(false); setNotice(null); }} className="btn-outline">
+              <BellRing className="h-4 w-4 mr-2" />Payment reminder
+            </Button>
+            <Button onClick={() => { setShowGuestForm((v) => !v); setShowReminder(false); setNotice(null); }} className="btn-primary">
               <UserPlus className="h-4 w-4 mr-2" />Invite guests
             </Button>
             <Button variant="outline" onClick={load} disabled={loading} className="btn-outline">
@@ -177,6 +189,44 @@ export default function AdminDashboard() {
             <Button variant="outline" onClick={signOut} className="btn-outline"><LogOut className="h-4 w-4 mr-2" />Sign out</Button>
           </div>
         </motion.div>
+
+        {showReminder && (
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-navy">Send a payment reminder</h2>
+                <p className="mt-1 text-sm text-ink-muted">Emails everyone who has registered but not paid. Invited guests and paid registrants are not included. Anyone reminded in the last 12 hours is skipped.</p>
+              </div>
+              <button type="button" onClick={() => setShowReminder(false)} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
+            </div>
+            <blockquote className="mt-4 border-l-4 border-gold bg-sand/50 px-4 py-3 text-sm text-ink">
+              “You are reminded to pay for your registration for the Impact Business Awards 2026. Registration closes on <strong>Wednesday, 9 December 2026 at midnight</strong>.” Followed by their reference, amount due and the Pay Bill numbers.
+              <a href={adminApi.reminderPreviewUrl()} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 font-semibold text-navy hover:underline">Preview email <ExternalLink className="h-3.5 w-3.5" /></a>
+            </blockquote>
+            {unpaid.length === 0 ? (
+              <p className="mt-4 text-sm text-ink-muted">Everyone has paid. There is no one to remind.</p>
+            ) : (
+              <>
+                <p className="mt-5 text-sm font-semibold text-ink">{unpaid.length} unpaid registrant{unpaid.length === 1 ? '' : 's'}</p>
+                <ul className="mt-2 divide-y divide-stone border-y border-stone text-sm">
+                  {unpaid.map((r) => (
+                    <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                      <span><span className="font-semibold text-navy">{r.reference}</span> · {r.full_name} <span className="text-ink-muted">· {r.email}</span></span>
+                      <span className="text-xs text-ink-muted">{r.reminder_sent_at ? `Last reminded ${fmtDate(r.reminder_sent_at)}` : 'Not reminded yet'}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-5 flex gap-2">
+                  <Button onClick={sendReminders} disabled={sendingReminders} className="btn-primary">
+                    {sendingReminders ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
+                    {sendingReminders ? 'Sending…' : `Send reminder to ${unpaid.length}`}
+                  </Button>
+                  <Button variant="outline" onClick={() => setShowReminder(false)} className="btn-outline">Cancel</Button>
+                </div>
+              </>
+            )}
+          </motion.div>
+        )}
 
         {showGuestForm && (
           <GuestForm
@@ -351,7 +401,7 @@ export default function AdminDashboard() {
                         ) : pendingPay?.id === r.id ? (
                           <span className="flex flex-col items-start gap-1">
                             <span className="text-[11px] text-ink-muted">
-                              {pendingPay.action === 'paid' ? 'Mark paid and email the invitation?' : pendingPay.action === 'invite' ? 'Email the invitation again?' : 'Mark as not paid? The invitation link stops working.'}
+                              {pendingPay.action === 'paid' ? 'Mark paid and email the invitation?' : pendingPay.action === 'invite' ? 'Email the invitation again?' : pendingPay.action === 'remind' ? 'Email a payment reminder?' : 'Mark as not paid? The invitation link stops working.'}
                             </span>
                             <span className="flex gap-1">
                               <button onClick={() => runPayAction(r.id, pendingPay.action)}
@@ -373,10 +423,16 @@ export default function AdminDashboard() {
                             )}
                           </span>
                         ) : (
+                          <span className="flex flex-wrap gap-1">
                           <button onClick={() => { setPendingPay({ id: r.id, action: 'paid' }); setNotice(null); }} disabled={busyPay !== null}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-navy text-white text-xs font-semibold hover:bg-navy-soft disabled:opacity-50">
                             <BadgeCheck className="h-3.5 w-3.5" />Mark as paid
                           </button>
+                          <button onClick={() => { setPendingPay({ id: r.id, action: 'remind' }); setNotice(null); }} disabled={busyPay !== null} title="Email a payment reminder"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone text-xs font-semibold text-navy hover:bg-sand disabled:opacity-50">
+                            <BellRing className="h-3.5 w-3.5" />Remind
+                          </button>
+                          </span>
                         )}
                       </div>
                     </td>
@@ -438,9 +494,17 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { d
 
 function PaymentStatus({ row }: { row: GalaRegistration }) {
   if (!row.paid_at && !row.complimentary) {
+    const failed = row.reminder_status?.startsWith('failed');
     return (
-      <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">
-        <Clock className="h-3.5 w-3.5" />Awaiting payment
+      <span className="flex flex-col items-start gap-0.5">
+        <span className="inline-flex items-center gap-1 rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">
+          <Clock className="h-3.5 w-3.5" />Awaiting payment
+        </span>
+        {(row.reminder_sent_at || failed) && (
+          <span className={`text-[11px] font-medium ${failed ? 'text-red-700' : 'text-ink-muted'}`} title={failed ? row.reminder_status || undefined : row.reminder_sent_at ? fmtDate(row.reminder_sent_at) : undefined}>
+            {failed ? 'Last reminder failed' : `Reminded ${shortDate(row.reminder_sent_at!)}${row.reminder_count > 1 ? ` · ${row.reminder_count} times` : ''}`}
+          </span>
+        )}
       </span>
     );
   }
