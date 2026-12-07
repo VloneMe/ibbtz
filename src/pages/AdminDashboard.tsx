@@ -247,7 +247,7 @@ export default function AdminDashboard() {
               <BellRing className="h-4 w-4 mr-2" />Payment reminder
             </Button>
             <Button onClick={() => { setShowGuestForm((v) => !v); setShowReminder(false); setShowTables(false); setNotice(null); }} className="btn-primary">
-              <UserPlus className="h-4 w-4 mr-2" />Invite guests
+              <UserPlus className="h-4 w-4 mr-2" />Add attendee
             </Button>
             <Button variant="outline" onClick={load} disabled={loading} className="btn-outline">
               <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />Refresh
@@ -486,7 +486,7 @@ export default function AdminDashboard() {
                       <div className="mt-1.5 text-xs text-ink-muted tabular-nums">{r.complimentary ? 'No payment' : r.amount || '—'}</div>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
-                      {r.complimentary ? <span className="text-xs text-ink-muted" title="Invited guests get the invitation only, not the payment email">Not needed</span> : (<>
+                      {r.complimentary || (r.paid_at && !r.email_status) ? <span className="text-xs text-ink-muted" title={r.complimentary ? 'Invited guests get the invitation only, not the payment email' : 'Added as already paid, so no payment email is needed'}>Not needed</span> : (<>
                       <EmailStatus row={r} />
                       <div className="mt-1.5">
                         {sendingEmail === r.id ? (
@@ -507,6 +507,7 @@ export default function AdminDashboard() {
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <PaymentStatus row={r} />
+                      {(r.paid_at || r.complimentary) ? <RsvpField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} /> : null}
                       {needsTable(r) && <TableField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} />}
                       <div className="mt-1.5">
                         {busyPay === r.id ? (
@@ -626,11 +627,6 @@ function PaymentStatus({ row }: { row: GalaRegistration }) {
     : row.invite_status?.startsWith('failed')
       ? { cls: 'text-red-700', text: 'Invitation failed' }
       : { cls: 'text-ink-muted', text: 'Invitation not sent' };
-  const rsvp = row.rsvp_status === 'attending'
-    ? { cls: 'text-green-700', text: 'RSVP: Attending' }
-    : row.rsvp_status === 'declined'
-      ? { cls: 'text-red-700', text: 'RSVP: Not attending' }
-      : { cls: 'text-ink-muted', text: 'RSVP: No reply yet' };
   return (
     <span className="flex flex-col items-start gap-0.5">
       {row.paid_at ? (
@@ -643,7 +639,6 @@ function PaymentStatus({ row }: { row: GalaRegistration }) {
         </span>
       )}
       <span className={`text-[11px] font-medium ${invite.cls}`} title={row.invite_status || undefined}>{invite.text}</span>
-      <span className={`text-[11px] font-medium ${rsvp.cls}`} title={row.rsvp_at ? `Replied ${fmtDate(row.rsvp_at)}` : undefined}>{rsvp.text}</span>
     </span>
   );
 }
@@ -655,6 +650,8 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<'paid' | 'guest'>('paid');
+  const [attending, setAttending] = useState(true);
   const [link, setLink] = useState<string | null | undefined>(undefined);
   const [copied, setCopied] = useState(false);
   useEffect(() => { adminApi.guestLink().then((r) => setLink(r.url)).catch(() => setLink(null)); }, []);
@@ -665,7 +662,7 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
     e.preventDefault();
     setSaving(true); setErrors({}); setFormError(null);
     try {
-      const res = await adminApi.addGuest(form);
+      const res = mode === 'paid' ? await adminApi.addPaid({ ...form, attending }) : await adminApi.addGuest({ ...form, attending });
       onDone(res.message);
     } catch (err) {
       const ae = err as ApiError;
@@ -688,12 +685,21 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
       className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="font-display text-xl font-semibold text-navy">Invite guests</h2>
-          <p className="mt-1 text-sm text-ink-muted">For guests attending without payment. They get the invitation with the RSVP and entry pass, and no payment email.</p>
+          <h2 className="font-display text-xl font-semibold text-navy">Add an attendee</h2>
+          <p className="mt-1 text-sm text-ink-muted">They get their invitation with the RSVP and QR entry pass straight away, and no payment email.</p>
         </div>
         <button type="button" onClick={onCancel} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
       </div>
-      <div className="mt-5 rounded-sm bg-sand/60 p-4">
+      <div className="mt-5 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Who are you adding?">
+        {([['paid', 'Already paid', 'Paid before registering. Recorded as paid with the amount for their registration type.'], ['guest', 'Invited guest', 'Attends without paying. Not counted in revenue.']] as const).map(([m, title, text]) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => { setMode(m); setErrors({}); setFormError(null); }}
+            className={`rounded-sm border p-4 text-left transition-colors ${mode === m ? 'border-navy bg-navy/5 ring-1 ring-navy' : 'border-stone hover:bg-sand/50'}`}>
+            <span className="flex items-center gap-2 font-semibold text-ink">{m === 'paid' ? <BadgeCheck className="h-4 w-4 text-green-700" /> : <Gift className="h-4 w-4 text-navy" />}{title}</span>
+            <span className="mt-1 block text-sm text-ink-muted">{text}</span>
+          </button>
+        ))}
+      </div>
+      {mode === 'guest' && <div className="mt-5 rounded-sm bg-sand/60 p-4">
         <p className="flex items-center gap-2 text-sm font-semibold text-ink"><Link2 className="h-4 w-4" />Guest link</p>
         <p className="mt-1 text-sm text-ink-muted">Share this private link with your guests (WhatsApp, email). Each guest enters their own details and RSVPs, then gets their invitation. Anyone with the link can sign up, so share it only with people you invite.</p>
         {link === undefined ? <p className="mt-3 text-sm text-ink-muted"><Loader2 className="inline h-4 w-4 animate-spin" /></p> : link ? (
@@ -702,8 +708,8 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
             <Button type="button" variant="outline" onClick={copy} className="btn-outline"><Copy className="h-4 w-4 mr-2" />{copied ? 'Copied' : 'Copy link'}</Button>
           </div>
         ) : <p className="mt-3 text-sm text-ink-muted">The guest link is switched off.</p>}
-      </div>
-      <p className="mt-6 text-sm font-semibold text-ink">Or add a guest yourself</p>
+      </div>}
+      <p className="mt-6 text-sm font-semibold text-ink">{mode === 'paid' ? 'Their details' : 'Or add a guest yourself'}</p>
       <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {field('fullName', 'Full name', { required: true })}
         {field('email', 'Personal email', { type: 'email', required: true })}
@@ -711,18 +717,22 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
         {field('organisation', 'Organisation / company', { required: true })}
         {field('jobTitle', 'Job title', { required: true })}
         <div>
-          <Label htmlFor="guest-registrationType" className="text-sm font-medium text-ink">Admits</Label>
+          <Label htmlFor="guest-registrationType" className="text-sm font-medium text-ink">{mode === 'paid' ? 'Registration type paid for' : 'Admits'}</Label>
           <select id="guest-registrationType" value={form.registrationType} onChange={set('registrationType')}
             className="field mt-1 h-10 w-full rounded-md border border-stone bg-white px-3 text-sm">
-            <option value="Individual">One guest (Individual)</option>
-            <option value="Corporate Table">A corporate table</option>
+            <option value="Individual">{mode === 'paid' ? 'Individual · Tsh 150,000' : 'One guest (Individual)'}</option>
+            <option value="Corporate Table">{mode === 'paid' ? 'Corporate table · Tsh 2,000,000' : 'A corporate table'}</option>
           </select>
         </div>
       </div>
+      <label className="mt-4 inline-flex items-center gap-2 text-sm text-ink">
+        <input type="checkbox" checked={attending} onChange={(e) => setAttending(e.target.checked)} className="h-4 w-4 accent-navy" />
+        They have confirmed they will attend (RSVP: Attending)
+      </label>
       {formError && <p className="mt-4 text-sm text-red-600">{formError}</p>}
       <div className="mt-6 flex gap-2">
         <Button type="submit" disabled={saving} className="btn-primary">
-          {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}{saving ? 'Sending…' : 'Add and send invitation'}
+          {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}{saving ? 'Sending…' : mode === 'paid' ? 'Add as paid and send invitation' : 'Add guest and send invitation'}
         </Button>
         <Button type="button" variant="outline" onClick={onCancel} className="btn-outline">Cancel</Button>
       </div>
@@ -787,6 +797,33 @@ function TableField({ row, onSaved, onAuthLost }: { row: GalaRegistration; onSav
           {sending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}Email
         </button>
       )}
+    </div>
+  );
+}
+
+function RsvpField({ row, onSaved, onAuthLost }: { row: GalaRegistration; onSaved: (r: GalaRegistration) => void; onAuthLost: () => void }) {
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const value = row.rsvp_status || '';
+  const change = async (next: string) => {
+    setSaving(true); setFailed(false);
+    try { const res = await adminApi.setRsvp(row.id, (next || null) as 'attending' | 'declined' | null); onSaved(res.data); }
+    catch (err) { if ((err as ApiError).status === 401) onAuthLost(); setFailed(true); }
+    finally { setSaving(false); }
+  };
+  const tone = value === 'attending' ? 'text-green-700 border-green-300' : value === 'declined' ? 'text-red-700 border-red-300' : 'text-ink-muted border-stone';
+  return (
+    <div className="mt-1.5 flex items-center gap-1.5">
+      <label className="text-[11px] font-semibold text-ink-muted" htmlFor={`rsvp-${row.id}`}>RSVP</label>
+      <select id={`rsvp-${row.id}`} value={value} disabled={saving} onChange={(e) => change(e.target.value)}
+        title={row.rsvp_at ? `Last updated ${fmtDate(row.rsvp_at)}` : 'No reply yet'}
+        className={`rounded border bg-white px-1 py-0.5 text-[11px] font-semibold ${tone}`}>
+        <option value="">No reply yet</option>
+        <option value="attending">Attending</option>
+        <option value="declined">Not attending</option>
+      </select>
+      {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-muted" />}
+      {failed && <span className="text-[11px] text-red-700">Not saved</span>}
     </div>
   );
 }

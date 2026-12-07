@@ -141,7 +141,11 @@ export const adminApi = {
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/invitation`, { method: 'POST' }, true),
   sendEmail: (id: number) =>
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/email`, { method: 'POST' }, true),
-  addGuest: (data: GuestInput) =>
+  addPaid: (data: GuestInput & { attending: boolean }) =>
+    request<{ success: true; message: string; data: GalaRegistration }>('/admin/paid-registrations', { method: 'POST', body: JSON.stringify(data) }, true),
+  setRsvp: (id: number, response: 'attending' | 'declined' | null) =>
+    request<{ success: true; data: GalaRegistration }>(`/admin/registrations/${id}/rsvp`, { method: 'POST', body: JSON.stringify({ response }) }, true),
+  addGuest: (data: GuestInput & { attending?: boolean }) =>
     request<{ success: true; message: string; data: GalaRegistration }>('/admin/guests', { method: 'POST', body: JSON.stringify(data) }, true),
   sendReminders: () => request<{ success: boolean; message: string; sent: number; skipped: number; failed: string[] }>('/admin/reminders', { method: 'POST' }, true),
   sendReminder: (id: number) =>

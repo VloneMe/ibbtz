@@ -476,11 +476,46 @@ app.post('/api/admin/guests', requireAdmin, rateLimit({ windowMs: 60_000, max: 3
   if (Object.keys(errors).length) return res.status(400).json({ success: false, message: 'Please correct the highlighted fields.', errors });
   const result = insertGuestStmt.run(data.full_name, data.email, data.phone, data.organisation, data.job_title, data.registration_type, newInviteToken(), 'admin', null, null);
   const reg = getStmt.get(Number(result.lastInsertRowid));
+  if (req.body?.attending) rsvpStmt.run('attending', new Date().toISOString(), reg.id);
   console.log(`[guest] #${reg.id} ${reg.reference} ${reg.email} invited (${reg.registration_type})`);
   const r = await sendInvitationAndRecord(reg);
   const row = getStmt.get(reg.id);
   if (!r.ok) return res.status(502).json({ success: false, message: `${reg.reference} added, but the invitation was not sent: ${r.error}. Use Resend invitation to try again.`, data: row });
   res.status(201).json({ success: true, message: `${reg.reference} added. Invitation sent to ${reg.email}`, data: row });
+});
+
+// Add someone who has already paid (e.g. paid before registering): recorded as paid, invitation sent, no payment email.
+const registrantByEmailStmt = db.prepare(`${SELECT_ROW} WHERE complimentary = 0 AND email = ? ORDER BY id DESC LIMIT 1`);
+app.post('/api/admin/paid-registrations', requireAdmin, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+  const { data, errors } = validateGuest(req.body || {});
+  if (Object.keys(errors).length) return res.status(400).json({ success: false, message: 'Please correct the highlighted fields.', errors });
+  const existing = registrantByEmailStmt.get(data.email);
+  if (existing) {
+    return res.status(409).json({ success: false, message: `${data.email} is already registered as ${existing.reference}${existing.paid_at ? ' and marked paid' : ''}. ${existing.paid_at ? '' : 'Use Mark as paid on that row instead.'}`.trim(), errors: { email: `Already registered as ${existing.reference}` } });
+  }
+  const result = insertStmt.run(data.full_name, data.email, data.phone, data.organisation, data.job_title,
+    data.registration_type, PAYMENT_METHODS[0], AMOUNT_BY_TYPE[data.registration_type], null, null, 'Added by admin (paid before registering)');
+  const id = Number(result.lastInsertRowid);
+  const now = new Date().toISOString();
+  markPaidStmt.run(now, newInviteToken(), id);
+  if (req.body?.attending) rsvpStmt.run('attending', now, id);
+  const reg = getStmt.get(id);
+  console.log(`[paid] #${id} ${reg.reference} ${reg.email} added as already paid (${reg.registration_type})`);
+  const r = await sendInvitationAndRecord(reg);
+  const row = getStmt.get(id);
+  if (!r.ok) return res.status(502).json({ success: false, message: `${reg.reference} added as paid, but the invitation was not sent: ${r.error}. Use Resend invitation to try again.`, data: row });
+  res.status(201).json({ success: true, message: `${reg.reference} added as paid. Invitation sent to ${reg.email}`, data: row });
+});
+
+// Record an RSVP on someone's behalf (e.g. they replied by phone). null clears it.
+app.post('/api/admin/registrations/:id/rsvp', requireAdmin, rateLimit({ windowMs: 60_000, max: 300 }), (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  if (!reg.paid_at && !reg.complimentary) return res.status(409).json({ success: false, message: 'Mark this registration as paid first', data: reg });
+  const response = req.body?.response ?? null;
+  if (response !== null && !RSVP_RESPONSES.includes(response)) return res.status(400).json({ success: false, message: 'Invalid response' });
+  rsvpStmt.run(response, response ? new Date().toISOString() : null, reg.id);
+  console.log(`[rsvp] registration #${reg.id} ${reg.reference} set to ${response || 'no reply'} by admin`);
+  res.json({ success: true, data: getStmt.get(reg.id) });
 });
 
 // Resend the invitation to a paid registrant or invited guest.
