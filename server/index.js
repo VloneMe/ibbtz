@@ -1,13 +1,15 @@
 import express from 'express';
 import { DatabaseSync } from 'node:sqlite';
 import { createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
-import { mkdirSync, existsSync, readFileSync } from 'node:fs';
+import { mkdirSync, existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import multer from 'multer';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GALA_QUESTIONS, OTHER } from './questions.js';
 import { sendConfirmationEmail } from './email.js';
 import { sendReminderEmail, buildReminderEmail } from './reminder.js';
 import { sendTableEmail, buildTableEmail, normaliseTable, needsTable } from './tableEmail.js';
+import { youthPlaces, ID_MAX_BYTES, sniffIdFile, youthFormPage, youthReceivedPage, youthAlreadyAppliedPage, youthFullPage, sendYouthReceivedEmail, sendYouthDeclinedEmail } from './youth.js';
 import { guestFormPage, guestLinkInactivePage, guestAlreadyListedPage } from './guestForm.js';
 import { sendInvitationEmail, buildInvitationPage, inactiveInvitationPage, qrPng, newInviteToken, isInviteToken } from './invitation.js';
 
@@ -97,6 +99,15 @@ for (const [col, type] of [['reminder_count', 'INTEGER NOT NULL DEFAULT 0'], ['r
 }
 if (!columns.includes('guest_source')) db.exec(`ALTER TABLE gala_registrations ADD COLUMN guest_source TEXT`);
 // Representatives: who this seat originally belonged to (name, email, phone), and when it was handed over.
+// Sponsored Youth Leaders: category 'youth', reviewed (pending / approved / declined), with an uploaded university ID.
+for (const [col, type] of [['category', 'TEXT'], ['youth_status', 'TEXT'], ['youth_decided_at', 'TEXT'], ['id_file', 'TEXT'], ['id_mime', 'TEXT']]) {
+  if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
+}
+const ID_DIR = resolve(dirname(DB_PATH), 'youth-ids');
+mkdirSync(ID_DIR, { recursive: true, mode: 0o700 });
+const isYouth = (r) => r.category === 'youth';
+/** Whether someone's invitation is live: paid or invited, and (for Youth Leaders) approved. */
+const invitationActive = (r) => Boolean((r.paid_at || r.complimentary) && (!isYouth(r) || r.youth_status === 'approved'));
 for (const [col, type] of [['replaced_from', 'TEXT'], ['replaced_at', 'TEXT']]) {
   if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
 }
@@ -113,7 +124,18 @@ const insertGuestStmt = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?, '${GUEST_PAYMENT_METHOD}', NULL, 1, ?, ?, ?, ?,
     (SELECT COALESCE(MAX(ref_no), ${FIRST_REFERENCE - 1}) + 1 FROM gala_registrations))
 `);
-const guestByEmailStmt = db.prepare(`SELECT id FROM gala_registrations WHERE complimentary = 1 AND email = ? ORDER BY id DESC LIMIT 1`);
+const guestByEmailStmt = db.prepare(`SELECT id FROM gala_registrations WHERE complimentary = 1 AND COALESCE(category, '') <> 'youth' AND email = ? ORDER BY id DESC LIMIT 1`);
+const youthByEmailStmt = db.prepare(`SELECT id FROM gala_registrations WHERE category = 'youth' AND email = ? LIMIT 1`);
+const youthApprovedCountStmt = db.prepare(`SELECT COUNT(*) AS n FROM gala_registrations WHERE category = 'youth' AND youth_status = 'approved'`);
+const insertYouthStmt = db.prepare(`
+  INSERT INTO gala_registrations
+    (full_name, email, phone, organisation, job_title, registration_type, payment_method, amount, complimentary, category, youth_status, id_file, id_mime, ip, user_agent, ref_no)
+  VALUES (?, ?, ?, ?, ?, 'Individual', 'Sponsored (Youth Leader)', NULL, 1, 'youth', 'pending', ?, ?, ?, ?,
+    (SELECT COALESCE(MAX(ref_no), ${FIRST_REFERENCE - 1}) + 1 FROM gala_registrations))
+`);
+const youthDecisionStmt = db.prepare(`UPDATE gala_registrations SET youth_status = ?, youth_decided_at = ?, invite_token = COALESCE(invite_token, ?),
+  rsvp_status = CASE WHEN ? = 'approved' THEN COALESCE(rsvp_status, 'attending') ELSE rsvp_status END,
+  rsvp_at = CASE WHEN ? = 'approved' THEN COALESCE(rsvp_at, ?) ELSE rsvp_at END WHERE id = ?`);
 const SELECT_ROW = `SELECT *, 'IBA-' || ref_no AS reference FROM gala_registrations`;
 const getStmt = db.prepare(`${SELECT_ROW} WHERE id = ?`);
 const emailStatusStmt = db.prepare(`UPDATE gala_registrations SET email_status = ?, email_sent_at = COALESCE(?, email_sent_at) WHERE id = ?`);
@@ -327,11 +349,19 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
   let rows = all;
   const countBy = (key) => rows.reduce((acc, r) => { const k = r[key] || 'Not specified'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
   const amountValue = (a) => Number(String(a || '').replace(/\D/g, '')) || 0;
-  const guests = rows.filter((r) => r.complimentary);
-  const invited = rows.filter((r) => r.paid_at || r.complimentary);
+  const guests = rows.filter((r) => r.complimentary && !isYouth(r));
+  const invited = rows.filter(invitationActive);
+  const youth = rows.filter(isYouth);
   rows = rows.filter((r) => !r.complimentary);
   const stats = {
     guests: guests.length,
+    youth: {
+      places: youthPlaces(),
+      applied: youth.length,
+      pending: youth.filter((r) => r.youth_status === 'pending').length,
+      approved: youth.filter((r) => r.youth_status === 'approved').length,
+      declined: youth.filter((r) => r.youth_status === 'declined').length,
+    },
     attending: invited.filter((r) => r.rsvp_status === 'attending').length,
     declined: invited.filter((r) => r.rsvp_status === 'declined').length,
     total: rows.length,
@@ -356,7 +386,7 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
   const rows = listStmt.all();
-  const base = ['status', 'reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at', 'table_label', 'table_sent_at', 'replaced_from', 'replaced_at'];
+  const base = ['status', 'reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at', 'table_label', 'table_sent_at', 'replaced_from', 'replaced_at', 'youth_status', 'youth_decided_at'];
   const qCols = GALA_QUESTIONS.map((q) => `q${q.number}_${q.id}`);
   const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rowValues = (r) => {
@@ -366,7 +396,7 @@ app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
       const vals = parsed[q.id] || [];
       return vals.map((v) => (v === OTHER && parsed.challengeOther ? `Other: ${parsed.challengeOther}` : v)).join('; ');
     });
-    const status = r.complimentary ? 'Invited guest' : r.paid_at ? 'Paid' : 'Awaiting payment';
+    const status = isYouth(r) ? `Youth leader (${r.youth_status})` : r.complimentary ? 'Invited guest' : r.paid_at ? 'Paid' : 'Awaiting payment';
     return [...base.map((c) => (c === 'status' ? status : r[c])), ...answers].map(esc).join(',');
   };
   const csv = [[...base, ...qCols].join(','), ...rows.map(rowValues)].join('\n');
@@ -378,8 +408,10 @@ app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
 app.delete('/api/admin/registrations/:id', requireAdmin, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(400).json({ success: false, message: 'Invalid id' });
+  const before = getStmt.get(id);
   const { changes } = deleteStmt.run(id);
   if (!changes) return res.status(404).json({ success: false, message: 'Not found' });
+  if (before?.id_file) { try { unlinkSync(resolve(ID_DIR, before.id_file)); } catch { /* already gone */ } }
   res.json({ success: true });
 });
 
@@ -523,7 +555,7 @@ app.put('/api/admin/registrations/:id', requireAdmin, rateLimit({ windowMs: 60_0
   const mode = body.mode === 'replace' ? 'replace' : 'correct';
   const { data, errors } = validateGuest({ ...body, registrationType: reg.registration_type });
   if (Object.keys(errors).length) return res.status(400).json({ success: false, message: 'Please correct the highlighted fields.', errors });
-  const invited = Boolean(reg.paid_at || reg.complimentary);
+  const invited = invitationActive(reg);
   const now = new Date().toISOString();
   updateDetailsStmt.run(data.full_name, data.email, data.phone, data.organisation, data.job_title, reg.id);
   if (mode === 'replace') {
@@ -548,7 +580,7 @@ app.put('/api/admin/registrations/:id', requireAdmin, rateLimit({ windowMs: 60_0
 // Record an RSVP on someone's behalf (e.g. they replied by phone). null clears it.
 app.post('/api/admin/registrations/:id/rsvp', requireAdmin, rateLimit({ windowMs: 60_000, max: 300 }), (req, res) => {
   const reg = findRegistration(req, res); if (!reg) return;
-  if (!reg.paid_at && !reg.complimentary) return res.status(409).json({ success: false, message: 'Mark this registration as paid first', data: reg });
+  if (!invitationActive(reg)) return res.status(409).json({ success: false, message: isYouth(reg) ? 'Approve this Youth Leader first' : 'Mark this registration as paid first', data: reg });
   const response = req.body?.response ?? null;
   if (response !== null && !RSVP_RESPONSES.includes(response)) return res.status(400).json({ success: false, message: 'Invalid response' });
   rsvpStmt.run(response, response ? new Date().toISOString() : null, reg.id);
@@ -559,7 +591,7 @@ app.post('/api/admin/registrations/:id/rsvp', requireAdmin, rateLimit({ windowMs
 // Resend the invitation to a paid registrant or invited guest.
 app.post('/api/admin/registrations/:id/invitation', requireAdmin, rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
   const reg = findRegistration(req, res); if (!reg) return;
-  if ((!reg.paid_at && !reg.complimentary) || !reg.invite_token) return res.status(409).json({ success: false, message: 'Mark this registration as paid first', data: reg });
+  if (!invitationActive(reg) || !reg.invite_token) return res.status(409).json({ success: false, message: isYouth(reg) ? 'Approve this Youth Leader first' : 'Mark this registration as paid first', data: reg });
   const r = await sendInvitationAndRecord(reg);
   const row = getStmt.get(reg.id);
   if (!r.ok) return res.status(502).json({ success: false, message: `Invitation not sent: ${r.error}`, data: row });
@@ -579,7 +611,7 @@ app.post('/api/admin/registrations/:id/unpaid', requireAdmin, (req, res) => {
 const activeInvite = (token) => {
   if (!isInviteToken(token)) return null;
   const reg = byTokenStmt.get(token);
-  return reg && (reg.paid_at || reg.complimentary) ? reg : null;
+  return reg && invitationActive(reg) ? reg : null;
 };
 app.get('/invite/:token', rateLimit({ windowMs: 60_000, max: 60 }), async (req, res) => {
   res.set({ 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
@@ -601,6 +633,91 @@ app.post('/invite/:token/rsvp', rateLimit({ windowMs: 60_000, max: 20 }), (req, 
   if (wantsJson) return res.json({ success: true, rsvp_status: response, rsvp_at: at });
   res.redirect(303, `/invite/${reg.invite_token}?rsvp=${response}#rsvp`);
 });
+// ---------------------------------------------------------------------------
+// Sponsored Youth Leaders: public application with university ID upload, reviewed in the dashboard.
+// ---------------------------------------------------------------------------
+const idUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: ID_MAX_BYTES, files: 1, fields: 12, fieldSize: 2000 } }).single('idFile');
+const youthPlacesLeft = () => Math.max(0, youthPlaces() - youthApprovedCountStmt.get().n);
+app.get('/youthleaders', rateLimit({ windowMs: 60_000, max: 60 }), (_req, res) => {
+  noIndex(res);
+  if (!youthPlacesLeft()) return res.type('html').send(youthFullPage());
+  res.type('html').send(youthFormPage({ placesLeft: youthPlacesLeft() }));
+});
+app.post('/youthleaders', rateLimit({ windowMs: 10 * 60_000, max: 8 }), (req, res) => {
+  noIndex(res);
+  idUpload(req, res, async (uploadErr) => {
+    if (!youthPlacesLeft()) return res.type('html').send(youthFullPage());
+    const body = req.body || {};
+    if (clean(body.website)) return res.type('html').send(youthReceivedPage(clean(body.email))); // bot trap
+    const data = {
+      full_name: clean(body.fullName), email: clean(body.email).toLowerCase(), phone: clean(body.phone, 40),
+      university: clean(body.university), position: clean(body.position),
+    };
+    const errors = {};
+    if (data.full_name.length < 2) errors.fullName = 'Full name is required';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) errors.email = 'A valid email address is required';
+    if (data.phone.replace(/\D/g, '').length < 7) errors.phone = 'A valid phone number is required';
+    if (data.university.length < 2) errors.university = 'University is required';
+    if (data.position.length < 2) errors.position = 'Your position in the university government is required';
+    let kind = null;
+    if (uploadErr) errors.idFile = uploadErr.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 5 MB. Please upload a smaller photo or PDF.' : 'The file could not be uploaded. Please try again.';
+    else if (!req.file) errors.idFile = 'Please upload your university ID';
+    else if (!(kind = sniffIdFile(req.file.buffer))) errors.idFile = 'Please upload a photo (JPG, PNG, WEBP, HEIC) or a PDF of your university ID';
+    const values = { fullName: data.full_name, email: data.email, phone: data.phone, university: data.university, position: data.position };
+    if (Object.keys(errors).length) {
+      return res.status(400).type('html').send(youthFormPage({ values, errors, message: 'Please check the highlighted fields.', placesLeft: youthPlacesLeft() }));
+    }
+    if (youthByEmailStmt.get(data.email)) return res.type('html').send(youthAlreadyAppliedPage(data.email));
+    const fileName = `${randomBytes(16).toString('hex')}.${kind.ext}`;
+    writeFileSync(resolve(ID_DIR, fileName), req.file.buffer, { mode: 0o600 });
+    const result = insertYouthStmt.run(data.full_name, data.email, data.phone, data.university, data.position,
+      fileName, kind.mime, req.ip, clean(req.get('user-agent'), 300) || null);
+    const reg = getStmt.get(Number(result.lastInsertRowid));
+    console.log(`[youth] #${reg.id} ${reg.reference} ${reg.email} applied (${data.university})`);
+    res.type('html').send(youthReceivedPage(data.email));
+    sendYouthReceivedEmail(reg).then((r) => console.log(`[youth] received email #${reg.id} ${r.ok ? 'sent' : `failed: ${r.error}`}`));
+  });
+});
+
+app.get('/api/admin/registrations/:id/id-document', requireAdmin, (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  if (!reg.id_file) return res.status(404).json({ success: false, message: 'No ID uploaded' });
+  const path = resolve(ID_DIR, reg.id_file);
+  if (!path.startsWith(ID_DIR + '/') || !existsSync(path)) return res.status(404).json({ success: false, message: 'ID file not found' });
+  res.set({
+    'Content-Type': reg.id_mime || 'application/octet-stream', 'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+    'Content-Disposition': `inline; filename="${reg.reference}-university-id.${reg.id_file.split('.').pop()}"`,
+  });
+  res.send(readFileSync(path));
+});
+app.post('/api/admin/registrations/:id/youth/approve', requireAdmin, rateLimit({ windowMs: 60_000, max: 60 }), async (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  if (!isYouth(reg)) return res.status(409).json({ success: false, message: 'This is not a Youth Leader application', data: reg });
+  if (reg.youth_status === 'approved') return res.json({ success: true, message: `${reg.reference} is already approved`, data: reg });
+  if (!youthPlacesLeft()) return res.status(409).json({ success: false, message: `All ${youthPlaces()} sponsored places are already approved. Decline someone first to free a place.`, data: reg });
+  const now = new Date().toISOString();
+  youthDecisionStmt.run('approved', now, newInviteToken(), 'approved', 'approved', now, reg.id);
+  const row = getStmt.get(reg.id);
+  console.log(`[youth] #${reg.id} ${reg.reference} approved`);
+  const r = await sendInvitationAndRecord(row);
+  const after = getStmt.get(reg.id);
+  if (!r.ok) return res.status(502).json({ success: false, message: `${reg.reference} approved, but the invitation was not sent: ${r.error}. Use Resend invitation to try again.`, data: after });
+  res.json({ success: true, message: `${reg.reference} approved. Invitation sent to ${reg.email}. ${youthPlacesLeft()} sponsored place${youthPlacesLeft() === 1 ? '' : 's'} left.`, data: after });
+});
+app.post('/api/admin/registrations/:id/youth/decline', requireAdmin, rateLimit({ windowMs: 60_000, max: 60 }), async (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  if (!isYouth(reg)) return res.status(409).json({ success: false, message: 'This is not a Youth Leader application', data: reg });
+  const now = new Date().toISOString();
+  youthDecisionStmt.run('declined', now, null, 'declined', 'declined', now, reg.id);
+  console.log(`[youth] #${reg.id} ${reg.reference} declined${reg.youth_status === 'approved' ? ' (was approved; invitation link now inactive)' : ''}`);
+  const notify = req.body?.notify !== false;
+  const r = notify ? await sendYouthDeclinedEmail(reg) : { ok: true };
+  const row = getStmt.get(reg.id);
+  if (!r.ok) return res.status(502).json({ success: false, message: `${reg.reference} declined, but the email was not sent: ${r.error}`, data: row });
+  res.json({ success: true, message: `${reg.reference} declined${notify ? `. ${reg.email} has been told.` : '.'}`, data: row });
+});
+
 // Self-service guest link: details + RSVP, then straight to the personal invitation page.
 const guestCodeOk = (code) => {
   if (!GUEST_INVITE_CODE || typeof code !== 'string') return false;

@@ -10,7 +10,7 @@ export const normaliseTable = (value) => String(value ?? '').trim().replace(/^ta
 export const tableName = (label) => `Table ${label}`;
 
 /** Who gets a table: paid registrants and invited guests, unless they declined. */
-export const needsTable = (r) => Boolean((r.paid_at || r.complimentary) && r.rsvp_status !== 'declined');
+export const needsTable = (r) => Boolean((r.paid_at || r.complimentary) && (r.category !== 'youth' || r.youth_status === 'approved') && r.rsvp_status !== 'declined');
 
 export function buildTableEmail(reg) {
   const ref = reference(reg);

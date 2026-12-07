@@ -6,7 +6,7 @@ import { EVENT } from './invitation.js';
 
 const SITE_URL = (process.env.SITE_URL || 'https://ibbplus.com').replace(/\/$/, '');
 
-const shell = (title, body, { preview = false } = {}) => `<!doctype html>
+export const shell = (title, body, { preview = false } = {}) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#090807">
 <title>${escapeHtml(title)}</title>

@@ -53,6 +53,10 @@ export interface GalaRegistration {
   table_status: string | null;
   replaced_from: string | null;
   replaced_at: string | null;
+  category: 'youth' | null;
+  youth_status: 'pending' | 'approved' | 'declined' | null;
+  youth_decided_at: string | null;
+  id_file: string | null;
   created_at: string;
 }
 
@@ -76,6 +80,7 @@ export interface GalaStats {
   receivedTsh: number;
   attending: number;
   guests: number;
+  youth: { places: number; applied: number; pending: number; approved: number; declined: number };
   declined: number;
   byQuestion: Record<string, Record<string, number>>;
 }
@@ -147,6 +152,11 @@ export const adminApi = {
     request<{ success: true; message: string; data: GalaRegistration }>('/admin/paid-registrations', { method: 'POST', body: JSON.stringify(data) }, true),
   updateDetails: (id: number, data: Omit<GuestInput, 'registrationType'> & { mode: 'correct' | 'replace'; sendInvitation?: boolean }) =>
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}`, { method: 'PUT', body: JSON.stringify(data) }, true),
+  approveYouth: (id: number) =>
+    request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/youth/approve`, { method: 'POST' }, true),
+  declineYouth: (id: number) =>
+    request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/youth/decline`, { method: 'POST', body: JSON.stringify({ notify: true }) }, true),
+  idDocumentUrl: (id: number) => `${API_BASE}/admin/registrations/${id}/id-document?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   setRsvp: (id: number, response: 'attending' | 'declined' | null) =>
     request<{ success: true; data: GalaRegistration }>(`/admin/registrations/${id}/rsvp`, { method: 'POST', body: JSON.stringify({ response }) }, true),
   addGuest: (data: GuestInput & { attending?: boolean }) =>

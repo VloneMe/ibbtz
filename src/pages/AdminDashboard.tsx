@@ -4,7 +4,7 @@ import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog } from 'lucide-react';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog, GraduationCap, IdCard, XCircle } from 'lucide-react';
 import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -54,18 +54,22 @@ function LoginCard({ onSuccess }: { onSuccess: () => void }) {
 }
 
 /** Paid registrants and invited guests get a table unless they declined (same rule as the server). */
-const needsTable = (r: GalaRegistration) => (!!r.paid_at || !!r.complimentary) && r.rsvp_status !== 'declined';
+const isYouth = (r: GalaRegistration) => r.category === 'youth';
+/** Invitation is live: paid or invited, and (for Youth Leaders) approved. Same rule as the server. */
+const invitationActive = (r: GalaRegistration) => (!!r.paid_at || !!r.complimentary) && (!isYouth(r) || r.youth_status === 'approved');
+const needsTable = (r: GalaRegistration) => invitationActive(r) && r.rsvp_status !== 'declined';
 const tableToSend = (r: GalaRegistration) => needsTable(r) && !!r.table_label && r.table_sent_label !== r.table_label;
 
 /** Which status view a row belongs to. */
-function matchesStatus(r: GalaRegistration, f: 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending' | 'notable') {
+function matchesStatus(r: GalaRegistration, f: 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'youth' | 'attending' | 'notable') {
   switch (f) {
     case 'registered': return !r.complimentary;
     case 'unpaid': return !r.paid_at && !r.complimentary;
     case 'paid': return !!r.paid_at && !r.complimentary;
-    case 'guests': return !!r.complimentary;
+    case 'guests': return !!r.complimentary && !isYouth(r);
+    case 'youth': return isYouth(r);
     case 'notable': return needsTable(r) && !r.table_label;
-    case 'attending': return (!!r.paid_at || !!r.complimentary) && r.rsvp_status === 'attending';
+    case 'attending': return invitationActive(r) && r.rsvp_status === 'attending';
     default: return true;
   }
 }
@@ -103,7 +107,7 @@ export default function AdminDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('All');
-  type StatusFilter = 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending' | 'notable';
+  type StatusFilter = 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'youth' | 'attending' | 'notable';
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -112,7 +116,7 @@ export default function AdminDashboard() {
   const [pendingEmail, setPendingEmail] = useState<number | null>(null);
   const [sendingEmail, setSendingEmail] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  type PayAction = 'paid' | 'invite' | 'unpaid' | 'remind';
+  type PayAction = 'paid' | 'invite' | 'unpaid' | 'remind' | 'approve' | 'decline';
   const [pendingPay, setPendingPay] = useState<{ id: number; action: PayAction } | null>(null);
   const [busyPay, setBusyPay] = useState<number | null>(null);
 
@@ -175,7 +179,7 @@ export default function AdminDashboard() {
   const runPayAction = async (id: number, action: PayAction) => {
     setBusyPay(id); setPendingPay(null); setError(null); setNotice(null);
     try {
-      const call = action === 'paid' ? adminApi.markPaid : action === 'invite' ? adminApi.sendInvitation : action === 'remind' ? adminApi.sendReminder : adminApi.markUnpaid;
+      const call = { paid: adminApi.markPaid, invite: adminApi.sendInvitation, remind: adminApi.sendReminder, unpaid: adminApi.markUnpaid, approve: adminApi.approveYouth, decline: adminApi.declineYouth }[action];
       const res = await call(id);
       setNotice(res.message);
       await load();
@@ -197,7 +201,7 @@ export default function AdminDashboard() {
 
   const counts = useMemo(() => {
     const registered = rows.filter((r) => !r.complimentary);
-    const invited = rows.filter((r) => r.paid_at || r.complimentary);
+    const invited = rows.filter(invitationActive);
     return {
       all: rows.length,
       registered: registered.length,
@@ -207,7 +211,10 @@ export default function AdminDashboard() {
       neverReminded: rows.filter((r) => matchesStatus(r, 'unpaid') && !r.reminder_sent_at).length,
       paid: rows.filter((r) => matchesStatus(r, 'paid')).length,
       guests: rows.filter((r) => matchesStatus(r, 'guests')).length,
-      guestsViaLink: rows.filter((r) => r.complimentary && r.guest_source === 'link').length,
+      guestsViaLink: rows.filter((r) => r.complimentary && !isYouth(r) && r.guest_source === 'link').length,
+      youth: rows.filter(isYouth).length,
+      youthPending: rows.filter((r) => isYouth(r) && r.youth_status === 'pending').length,
+      youthApproved: rows.filter((r) => isYouth(r) && r.youth_status === 'approved').length,
       attending: invited.filter((r) => r.rsvp_status === 'attending').length,
       declined: invited.filter((r) => r.rsvp_status === 'declined').length,
       noReply: invited.filter((r) => !r.rsvp_status).length,
@@ -346,7 +353,7 @@ export default function AdminDashboard() {
         )}
 
         {stats && (
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
             <StatusTile icon={Users} label="Registered" value={counts.registered} active={statusFilter === 'registered'} onClick={() => showStatus('registered')}
               sub={`${counts.individual} individual · ${counts.corporate} corporate table${counts.corporate === 1 ? '' : 's'}`} />
             <StatusTile icon={Clock} tone="amber" label="Awaiting payment" value={counts.unpaid} active={statusFilter === 'unpaid'} onClick={() => showStatus('unpaid')}
@@ -356,6 +363,8 @@ export default function AdminDashboard() {
               sub={`${fmtTsh(stats.receivedTsh)} received of ${fmtTsh(stats.expectedRevenueTsh)}`} />
             <StatusTile icon={Gift} label="Invited guests" value={counts.guests} active={statusFilter === 'guests'} onClick={() => showStatus('guests')}
               sub={`No payment · ${counts.guestsViaLink} via guest link`} />
+            <StatusTile icon={GraduationCap} tone={counts.youthPending ? 'amber' : 'navy'} label="Youth leaders" value={counts.youthApproved} active={statusFilter === 'youth'} onClick={() => showStatus('youth')}
+              sub={`approved of ${stats.youth?.places ?? 30} places · ${counts.youthPending} to review`} />
             <StatusTile icon={CheckCircle2} tone="green" label="Attending (RSVP)" value={counts.attending} active={statusFilter === 'attending'} onClick={() => showStatus('attending')}
               sub={`${counts.declined} declined · ${counts.noReply} no reply yet`} />
           </div>
@@ -411,7 +420,7 @@ export default function AdminDashboard() {
                 className="field pl-9" />
             </div>
             <div className="flex flex-wrap gap-1">
-              {([['all', 'Everyone', counts.all], ['registered', 'Registered', counts.registered], ['unpaid', 'Awaiting payment', counts.unpaid], ['paid', 'Paid', counts.paid], ['guests', 'Invited guests', counts.guests], ['attending', 'Attending', counts.attending], ['notable', 'Needs a table', counts.noTable]] as const).map(([f, label, n]) => (
+              {([['all', 'Everyone', counts.all], ['registered', 'Registered', counts.registered], ['unpaid', 'Awaiting payment', counts.unpaid], ['paid', 'Paid', counts.paid], ['guests', 'Invited guests', counts.guests], ['youth', 'Youth leaders', counts.youth], ['attending', 'Attending', counts.attending], ['notable', 'Needs a table', counts.noTable]] as const).map(([f, label, n]) => (
                 <button key={f} onClick={() => setStatusFilter(f)}
                   className={`px-3 py-1.5 rounded-md text-sm transition-colors ${statusFilter === f ? 'bg-navy text-white' : 'bg-sand text-ink-muted hover:bg-stone'}`}>
                   {label} <span className="tabular-nums opacity-70">{n}</span>
@@ -495,7 +504,7 @@ export default function AdminDashboard() {
                       <span className={`px-2 py-1 rounded text-xs font-semibold ${r.registration_type === 'Corporate Table' ? 'bg-gold/20 text-navy' : 'bg-sand text-ink'}`}>
                         {r.registration_type}
                       </span>
-                      <div className="mt-1.5 text-xs text-ink-muted tabular-nums">{r.complimentary ? 'No payment' : r.amount || '—'}</div>
+                      <div className="mt-1.5 text-xs text-ink-muted tabular-nums">{isYouth(r) ? 'Sponsored' : r.complimentary ? 'No payment' : r.amount || '—'}</div>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {r.complimentary || (r.paid_at && !r.email_status) ? <span className="text-xs text-ink-muted" title={r.complimentary ? 'Invited guests get the invitation only, not the payment email' : 'Added as already paid, so no payment email is needed'}>Not needed</span> : (<>
@@ -519,7 +528,7 @@ export default function AdminDashboard() {
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <PaymentStatus row={r} />
-                      {(r.paid_at || r.complimentary) ? <RsvpField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} /> : null}
+                      {invitationActive(r) ? <RsvpField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} /> : null}
                       {needsTable(r) && <TableField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} />}
                       <div className="mt-1.5">
                         {busyPay === r.id ? (
@@ -527,13 +536,41 @@ export default function AdminDashboard() {
                         ) : pendingPay?.id === r.id ? (
                           <span className="flex flex-col items-start gap-1">
                             <span className="text-[11px] text-ink-muted">
-                              {pendingPay.action === 'paid' ? 'Mark paid and email the invitation?' : pendingPay.action === 'invite' ? 'Email the invitation again?' : pendingPay.action === 'remind' ? 'Email a payment reminder?' : 'Mark as not paid? The invitation link stops working.'}
+                              {{ paid: 'Mark paid and email the invitation?', invite: 'Email the invitation again?', remind: 'Email a payment reminder?', unpaid: 'Mark as not paid? The invitation link stops working.',
+                                approve: 'Approve and email their invitation?', decline: r.youth_status === 'approved' ? 'Decline? Their invitation stops working and they are emailed.' : 'Decline and email them?' }[pendingPay.action]}
                             </span>
                             <span className="flex gap-1">
                               <button onClick={() => runPayAction(r.id, pendingPay.action)}
-                                className={`px-2 py-1 rounded text-white text-xs ${pendingPay.action === 'unpaid' ? 'bg-red-600 hover:bg-red-500' : 'bg-navy hover:bg-navy-soft'}`}>Confirm</button>
+                                className={`px-2 py-1 rounded text-white text-xs ${pendingPay.action === 'unpaid' || pendingPay.action === 'decline' ? 'bg-red-600 hover:bg-red-500' : 'bg-navy hover:bg-navy-soft'}`}>Confirm</button>
                               <button onClick={() => setPendingPay(null)} className="px-2 py-1 rounded bg-sand hover:bg-stone text-xs">Cancel</button>
                             </span>
+                          </span>
+                        ) : isYouth(r) ? (
+                          <span className="flex flex-wrap gap-1">
+                            {r.id_file && (
+                              <a href={adminApi.idDocumentUrl(r.id)} target="_blank" rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone text-xs font-semibold text-navy hover:bg-sand">
+                                <IdCard className="h-3.5 w-3.5" />View ID
+                              </a>
+                            )}
+                            {r.youth_status !== 'approved' && (
+                              <button onClick={() => { setPendingPay({ id: r.id, action: 'approve' }); setNotice(null); }} disabled={busyPay !== null}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-green-700 text-white text-xs font-semibold hover:bg-green-600 disabled:opacity-50">
+                                <BadgeCheck className="h-3.5 w-3.5" />Approve
+                              </button>
+                            )}
+                            {r.youth_status === 'approved' && (
+                              <button onClick={() => { setPendingPay({ id: r.id, action: 'invite' }); setNotice(null); }} disabled={busyPay !== null}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone text-xs font-semibold text-navy hover:bg-sand disabled:opacity-50">
+                                <Send className="h-3.5 w-3.5" />Resend invitation
+                              </button>
+                            )}
+                            {r.youth_status !== 'declined' && (
+                              <button onClick={() => { setPendingPay({ id: r.id, action: 'decline' }); setNotice(null); }} disabled={busyPay !== null}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                                <XCircle className="h-3.5 w-3.5" />Decline
+                              </button>
+                            )}
                           </span>
                         ) : r.paid_at || r.complimentary ? (
                           <span className="flex flex-wrap gap-1">
@@ -627,6 +664,23 @@ function EmailStatus({ row }: { row: GalaRegistration }) {
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Africa/Dar_es_Salaam' });
 
 function PaymentStatus({ row }: { row: GalaRegistration }) {
+  if (isYouth(row)) {
+    const s = row.youth_status === 'approved' ? { cls: 'bg-green-50 text-green-700', text: 'Approved' }
+      : row.youth_status === 'declined' ? { cls: 'bg-red-50 text-red-700', text: 'Declined' }
+      : { cls: 'bg-amber-50 text-amber-800', text: 'To review' };
+    return (
+      <span className="flex flex-col items-start gap-0.5">
+        <span className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold ${s.cls}`} title={row.youth_decided_at ? `Decided ${fmtDate(row.youth_decided_at)}` : `Applied ${fmtDate(row.created_at)}`}>
+          <GraduationCap className="h-3.5 w-3.5" />Youth leader · {s.text}
+        </span>
+        {row.youth_status === 'approved' && (
+          <span className={`text-[11px] font-medium ${row.invite_status === 'sent' ? 'text-green-700' : row.invite_status?.startsWith('failed') ? 'text-red-700' : 'text-ink-muted'}`}>
+            {row.invite_status === 'sent' ? `Invitation sent${row.invite_sent_at ? ` · ${shortDate(row.invite_sent_at)}` : ''}` : row.invite_status?.startsWith('failed') ? 'Invitation failed' : 'Invitation not sent'}
+          </span>
+        )}
+      </span>
+    );
+  }
   if (!row.paid_at && !row.complimentary) {
     const failed = row.reminder_status?.startsWith('failed');
     return (
@@ -849,7 +903,7 @@ function RsvpField({ row, onSaved, onAuthLost }: { row: GalaRegistration; onSave
 }
 
 function EditDetails({ row, onCancel, onDone, onAuthLost }: { row: GalaRegistration; onCancel: () => void; onDone: (message: string) => void; onAuthLost: () => void }) {
-  const invited = !!row.paid_at || !!row.complimentary;
+  const invited = invitationActive(row);
   const [mode, setMode] = useState<'correct' | 'replace'>('correct');
   const [form, setForm] = useState({ fullName: row.full_name, email: row.email, phone: row.phone || '', organisation: row.organisation || '', jobTitle: row.job_title || '' });
   const [sendInvitation, setSendInvitation] = useState(false);
