@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { GALA_QUESTIONS, OTHER } from './questions.js';
 import { sendConfirmationEmail } from './email.js';
 import { sendReminderEmail, buildReminderEmail } from './reminder.js';
+import { sendTableEmail, buildTableEmail, normaliseTable, needsTable } from './tableEmail.js';
 import { guestFormPage, guestLinkInactivePage, guestAlreadyListedPage } from './guestForm.js';
 import { sendInvitationEmail, buildInvitationPage, inactiveInvitationPage, qrPng, newInviteToken, isInviteToken } from './invitation.js';
 
@@ -87,6 +88,10 @@ if (!columns.includes('complimentary')) db.exec(`ALTER TABLE gala_registrations 
 const GUEST_PAYMENT_METHOD = 'Invited guest';
 // Where a guest came from: 'admin' (added in the dashboard) or 'link' (signed up through the guest link).
 // Payment reminders: how many were sent, when the last one went, and its outcome.
+// Seating: the table typed in the dashboard, and which table (if any) was last emailed to the guest.
+for (const [col, type] of [['table_label', 'TEXT'], ['table_sent_label', 'TEXT'], ['table_sent_at', 'TEXT'], ['table_status', 'TEXT']]) {
+  if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
+}
 for (const [col, type] of [['reminder_count', 'INTEGER NOT NULL DEFAULT 0'], ['reminder_sent_at', 'TEXT'], ['reminder_status', 'TEXT']]) {
   if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
 }
@@ -132,6 +137,19 @@ const RSVP_RESPONSES = ['attending', 'declined'];
 const reminderOkStmt = db.prepare(`UPDATE gala_registrations SET reminder_status = 'sent', reminder_sent_at = ?, reminder_count = reminder_count + 1 WHERE id = ?`);
 const reminderFailStmt = db.prepare(`UPDATE gala_registrations SET reminder_status = ? WHERE id = ?`);
 const needsReminder = (r) => !r.paid_at && !r.complimentary;
+const setTableStmt = db.prepare(`UPDATE gala_registrations SET table_label = ? WHERE id = ?`);
+const tableOkStmt = db.prepare(`UPDATE gala_registrations SET table_status = 'sent', table_sent_label = ?, table_sent_at = ? WHERE id = ?`);
+const tableFailStmt = db.prepare(`UPDATE gala_registrations SET table_status = ? WHERE id = ?`);
+/** Emails a guest their table and records which table was sent. */
+async function sendTableAndRecord(reg) {
+  const r = await sendTableEmail(reg);
+  if (r.ok) tableOkStmt.run(reg.table_label, new Date().toISOString(), reg.id);
+  else tableFailStmt.run(`failed: ${r.error}`.slice(0, 300), reg.id);
+  console.log(`[table] registration #${reg.id} ${reg.reference} table ${reg.table_label} ${r.ok ? `sent (${r.id})` : `failed: ${r.error}`}`);
+  return r;
+}
+/** Has a table, and that exact table has not been emailed yet (new, or changed since the last email). */
+const tableToSend = (r) => needsTable(r) && r.table_label && r.table_sent_label !== r.table_label;
 /** Sends a payment reminder and records the outcome. */
 async function sendReminderAndRecord(reg) {
   const r = await sendReminderEmail(reg);
@@ -334,7 +352,7 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
   const rows = listStmt.all();
-  const base = ['status', 'reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at'];
+  const base = ['status', 'reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at', 'table_label', 'table_sent_at'];
   const qCols = GALA_QUESTIONS.map((q) => `q${q.number}_${q.id}`);
   const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rowValues = (r) => {
@@ -411,6 +429,42 @@ app.post('/api/admin/registrations/:id/reminder', requireAdmin, rateLimit({ wind
   if (!r.ok) return res.status(502).json({ success: false, message: `Reminder not sent: ${r.error}`, data: row });
   res.json({ success: true, message: `Payment reminder sent to ${reg.email}`, data: row });
 });
+// Seating: set a guest's table, email everyone their table, or email one guest.
+app.put('/api/admin/registrations/:id/table', requireAdmin, rateLimit({ windowMs: 60_000, max: 300 }), (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  const label = normaliseTable(req.body?.table);
+  if (label && !needsTable(reg)) return res.status(409).json({ success: false, message: 'Only paid registrants and invited guests who have not declined get a table', data: reg });
+  setTableStmt.run(label || null, reg.id);
+  res.json({ success: true, data: getStmt.get(reg.id) });
+});
+app.post('/api/admin/tables/send', requireAdmin, rateLimit({ windowMs: 60_000, max: 3 }), async (_req, res) => {
+  const due = listStmt.all().filter(tableToSend);
+  let sent = 0; const failed = [];
+  for (const reg of due) {
+    const r = await sendTableAndRecord(reg);
+    if (r.ok) sent++; else failed.push(`${reg.reference}: ${r.error}`);
+    await new Promise((ok) => setTimeout(ok, 600));
+  }
+  const missing = listStmt.all().filter((r) => needsTable(r) && !r.table_label).length;
+  const parts = [`Table number sent to ${sent} guest${sent === 1 ? '' : 's'}`];
+  if (missing) parts.push(`${missing} still have no table and were not emailed`);
+  if (failed.length) parts.push(`${failed.length} failed: ${failed.join('; ')}`);
+  res.status(failed.length && !sent ? 502 : 200).json({ success: !failed.length, message: parts.join('. ') + '.', sent, missing, failed });
+});
+app.post('/api/admin/registrations/:id/table-email', requireAdmin, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  if (!needsTable(reg) || !reg.table_label) return res.status(409).json({ success: false, message: 'Give this guest a table first', data: reg });
+  const r = await sendTableAndRecord(reg);
+  const row = getStmt.get(reg.id);
+  if (!r.ok) return res.status(502).json({ success: false, message: `Table email not sent: ${r.error}`, data: row });
+  res.json({ success: true, message: `Table ${reg.table_label} sent to ${reg.email}`, data: row });
+});
+app.get('/api/admin/tables/preview', requireAdmin, (_req, res) => {
+  const rows = listStmt.all();
+  const sample = rows.find((r) => needsTable(r) && r.table_label) || { id: 0, ref_no: 101, full_name: 'Sample Guest', registration_type: 'Individual', invite_token: 'sample-token-preview-only', table_label: '7' };
+  res.set('Cache-Control', 'no-store').type('html').send(buildTableEmail(sample).html);
+});
+
 app.get('/api/admin/reminders/preview', requireAdmin, (_req, res) => {
   const sample = listStmt.all().find(needsReminder) || { id: 0, ref_no: 101, full_name: 'Sample Registrant', registration_type: 'Individual', amount: 'Tsh 150,000' };
   res.set('Cache-Control', 'no-store').type('html').send(buildReminderEmail(sample).html);

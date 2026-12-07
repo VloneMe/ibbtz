@@ -4,7 +4,7 @@ import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink } from 'lucide-react';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check } from 'lucide-react';
 import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -53,13 +53,18 @@ function LoginCard({ onSuccess }: { onSuccess: () => void }) {
   );
 }
 
+/** Paid registrants and invited guests get a table unless they declined (same rule as the server). */
+const needsTable = (r: GalaRegistration) => (!!r.paid_at || !!r.complimentary) && r.rsvp_status !== 'declined';
+const tableToSend = (r: GalaRegistration) => needsTable(r) && !!r.table_label && r.table_sent_label !== r.table_label;
+
 /** Which status view a row belongs to. */
-function matchesStatus(r: GalaRegistration, f: 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending') {
+function matchesStatus(r: GalaRegistration, f: 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending' | 'notable') {
   switch (f) {
     case 'registered': return !r.complimentary;
     case 'unpaid': return !r.paid_at && !r.complimentary;
     case 'paid': return !!r.paid_at && !r.complimentary;
     case 'guests': return !!r.complimentary;
+    case 'notable': return needsTable(r) && !r.table_label;
     case 'attending': return (!!r.paid_at || !!r.complimentary) && r.rsvp_status === 'attending';
     default: return true;
   }
@@ -98,7 +103,7 @@ export default function AdminDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('All');
-  type StatusFilter = 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending';
+  type StatusFilter = 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending' | 'notable';
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -112,6 +117,15 @@ export default function AdminDashboard() {
 
   const [showGuestForm, setShowGuestForm] = useState(false);
   const [showReminder, setShowReminder] = useState(false);
+  const [showTables, setShowTables] = useState(false);
+  const [sendingTables, setSendingTables] = useState(false);
+  const updateRow = (row: GalaRegistration) => setRows((prev) => prev.map((x) => (x.id === row.id ? row : x)));
+  const sendTables = async () => {
+    setSendingTables(true); setError(null); setNotice(null);
+    try { const res = await adminApi.sendTables(); setNotice(res.message); setShowTables(false); }
+    catch (err) { const e = err as ApiError; if (e.status === 401) setSignedIn(false); else setError(e.message); }
+    finally { setSendingTables(false); await load(); }
+  };
   const [sendingReminders, setSendingReminders] = useState(false);
   const unpaid = useMemo(() => rows.filter((r) => !r.paid_at && !r.complimentary), [rows]);
   const sendReminders = async () => {
@@ -196,6 +210,11 @@ export default function AdminDashboard() {
       attending: invited.filter((r) => r.rsvp_status === 'attending').length,
       declined: invited.filter((r) => r.rsvp_status === 'declined').length,
       noReply: invited.filter((r) => !r.rsvp_status).length,
+      seated: rows.filter((r) => needsTable(r)).length,
+      withTable: rows.filter((r) => needsTable(r) && r.table_label).length,
+      noTable: rows.filter((r) => matchesStatus(r, 'notable')).length,
+      tableReady: rows.filter(tableToSend).length,
+      tableSent: rows.filter((r) => needsTable(r) && r.table_label && r.table_sent_label === r.table_label).length,
     };
   }, [rows]);
   const showStatus = (f: StatusFilter) => {
@@ -221,10 +240,13 @@ export default function AdminDashboard() {
             <p className="text-ink-muted text-sm">Impact Business Awards sign-ups submitted on ibbplus.com</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => { setShowReminder((v) => !v); setShowGuestForm(false); setNotice(null); }} className="btn-outline">
+            <Button variant="outline" onClick={() => { setShowTables((v) => !v); setShowReminder(false); setShowGuestForm(false); setNotice(null); }} className="btn-outline">
+              <Armchair className="h-4 w-4 mr-2" />Table numbers
+            </Button>
+            <Button variant="outline" onClick={() => { setShowReminder((v) => !v); setShowTables(false); setShowGuestForm(false); setNotice(null); }} className="btn-outline">
               <BellRing className="h-4 w-4 mr-2" />Payment reminder
             </Button>
-            <Button onClick={() => { setShowGuestForm((v) => !v); setShowReminder(false); setNotice(null); }} className="btn-primary">
+            <Button onClick={() => { setShowGuestForm((v) => !v); setShowReminder(false); setShowTables(false); setNotice(null); }} className="btn-primary">
               <UserPlus className="h-4 w-4 mr-2" />Invite guests
             </Button>
             <Button variant="outline" onClick={load} disabled={loading} className="btn-outline">
@@ -236,6 +258,38 @@ export default function AdminDashboard() {
             <Button variant="outline" onClick={signOut} className="btn-outline"><LogOut className="h-4 w-4 mr-2" />Sign out</Button>
           </div>
         </motion.div>
+
+        {showTables && (
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-navy">Table numbers</h2>
+                <p className="mt-1 text-sm text-ink-muted">Type each guest&rsquo;s table in the <strong>Table</strong> box in the list below (press Enter to save and jump to the next guest). Paid registrants and invited guests get a table, except anyone who declined. The table also shows on their invitation page and QR scan as soon as it is saved.</p>
+              </div>
+              <button type="button" onClick={() => setShowTables(false)} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
+            </div>
+            <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {([['Need a table', counts.seated], ['Table assigned', counts.withTable], ['No table yet', counts.noTable], ['Already emailed', counts.tableSent]] as const).map(([label, n]) => (
+                <div key={label} className="rounded-sm bg-sand/60 px-4 py-3"><dt className="text-xs text-ink-muted">{label}</dt><dd className="font-display text-2xl font-semibold tabular-nums text-navy">{n}</dd></div>
+              ))}
+            </dl>
+            {counts.noTable > 0 && (
+              <p className="mt-4 text-sm text-amber-800">{counts.noTable} guest{counts.noTable === 1 ? ' has' : 's have'} no table yet and will not be emailed. <button type="button" onClick={() => { setShowTables(false); showStatus('notable'); }} className="font-semibold underline">Show them</button></p>
+            )}
+            <p className="mt-4 text-sm text-ink-muted">
+              The email gives their table, date, time and venue, and asks them to present their QR entry pass.{' '}
+              <a href={adminApi.tablePreviewUrl()} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-navy hover:underline">Preview email <ExternalLink className="h-3.5 w-3.5" /></a>
+            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <Button onClick={sendTables} disabled={sendingTables || counts.tableReady === 0} className="btn-primary">
+                {sendingTables ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
+                {sendingTables ? 'Sending…' : `Email table numbers to ${counts.tableReady}`}
+              </Button>
+              <Button variant="outline" onClick={() => setShowTables(false)} className="btn-outline">Cancel</Button>
+              <span className="text-xs text-ink-muted">Only guests with a new or changed table are emailed, so nobody gets the same table twice.</span>
+            </div>
+          </motion.div>
+        )}
 
         {showReminder && (
           <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
@@ -356,7 +410,7 @@ export default function AdminDashboard() {
                 className="field pl-9" />
             </div>
             <div className="flex flex-wrap gap-1">
-              {([['all', 'Everyone', counts.all], ['registered', 'Registered', counts.registered], ['unpaid', 'Awaiting payment', counts.unpaid], ['paid', 'Paid', counts.paid], ['guests', 'Invited guests', counts.guests], ['attending', 'Attending', counts.attending]] as const).map(([f, label, n]) => (
+              {([['all', 'Everyone', counts.all], ['registered', 'Registered', counts.registered], ['unpaid', 'Awaiting payment', counts.unpaid], ['paid', 'Paid', counts.paid], ['guests', 'Invited guests', counts.guests], ['attending', 'Attending', counts.attending], ['notable', 'Needs a table', counts.noTable]] as const).map(([f, label, n]) => (
                 <button key={f} onClick={() => setStatusFilter(f)}
                   className={`px-3 py-1.5 rounded-md text-sm transition-colors ${statusFilter === f ? 'bg-navy text-white' : 'bg-sand text-ink-muted hover:bg-stone'}`}>
                   {label} <span className="tabular-nums opacity-70">{n}</span>
@@ -453,6 +507,7 @@ export default function AdminDashboard() {
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <PaymentStatus row={r} />
+                      {needsTable(r) && <TableField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} />}
                       <div className="mt-1.5">
                         {busyPay === r.id ? (
                           <span className="inline-flex items-center gap-1 text-xs text-ink-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" />Working…</span>
@@ -672,5 +727,66 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
         <Button type="button" variant="outline" onClick={onCancel} className="btn-outline">Cancel</Button>
       </div>
     </motion.form>
+  );
+}
+
+function TableField({ row, onSaved, onAuthLost }: { row: GalaRegistration; onSaved: (r: GalaRegistration) => void; onAuthLost: () => void }) {
+  const [value, setValue] = useState(row.table_label || '');
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [sending, setSending] = useState(false);
+  useEffect(() => { setValue(row.table_label || ''); }, [row.table_label]);
+
+  const save = async () => {
+    if (value.trim() === (row.table_label || '')) return true;
+    setState('saving');
+    try {
+      const res = await adminApi.setTable(row.id, value);
+      onSaved(res.data); setValue(res.data.table_label || ''); setState('saved');
+      setTimeout(() => setState('idle'), 1500);
+      return true;
+    } catch (err) {
+      if ((err as ApiError).status === 401) onAuthLost();
+      setState('error'); return false;
+    }
+  };
+  const next = async (el: HTMLInputElement) => {
+    if (!(await save())) return;
+    const all = [...document.querySelectorAll<HTMLInputElement>('input[data-table-input]')];
+    all[all.indexOf(el) + 1]?.focus();
+  };
+  const email = async () => {
+    setSending(true);
+    try { const res = await adminApi.sendTableEmail(row.id); onSaved(res.data); }
+    catch (err) { if ((err as ApiError).status === 401) onAuthLost(); }
+    finally { setSending(false); }
+  };
+
+  const sentSame = !!row.table_label && row.table_sent_label === row.table_label;
+  const changed = !!row.table_label && !!row.table_sent_label && row.table_sent_label !== row.table_label;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <label className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink-muted">
+        <Armchair className="h-3.5 w-3.5" />Table
+        <input data-table-input value={value} maxLength={30} placeholder="—" aria-label={`Table for ${row.full_name}`}
+          onChange={(e) => { setValue(e.target.value); setState('idle'); }}
+          onBlur={() => { void save(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void next(e.currentTarget); } if (e.key === 'Escape') setValue(row.table_label || ''); }}
+          className={`w-20 rounded border px-1.5 py-0.5 text-xs font-semibold text-navy ${state === 'error' ? 'border-red-400' : 'border-stone'}`} />
+      </label>
+      {state === 'saving' && <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-muted" />}
+      {state === 'saved' && <Check className="h-3.5 w-3.5 text-green-700" />}
+      {state === 'error' && <span className="text-[11px] text-red-700">Not saved</span>}
+      {state === 'idle' && row.table_label && (
+        sentSame ? <span className="text-[11px] font-medium text-green-700" title={row.table_sent_at ? fmtDate(row.table_sent_at) : undefined}>Emailed{row.table_sent_at ? ` · ${shortDate(row.table_sent_at)}` : ''}</span>
+          : row.table_status?.startsWith('failed') ? <span className="text-[11px] font-medium text-red-700" title={row.table_status}>Email failed</span>
+          : <span className="text-[11px] text-ink-muted">{changed ? 'Changed · not emailed' : 'Not emailed'}</span>
+      )}
+      {row.table_label && !sentSame && state === 'idle' && (
+        <button type="button" onClick={email} disabled={sending} title="Email this guest their table now"
+          className="inline-flex items-center gap-1 rounded border border-stone px-1.5 py-0.5 text-[11px] font-semibold text-navy hover:bg-sand disabled:opacity-50">
+          {sending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}Email
+        </button>
+      )}
+    </div>
   );
 }

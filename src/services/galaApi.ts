@@ -47,6 +47,10 @@ export interface GalaRegistration {
   reminder_count: number;
   reminder_sent_at: string | null;
   reminder_status: string | null;
+  table_label: string | null;
+  table_sent_label: string | null;
+  table_sent_at: string | null;
+  table_status: string | null;
   created_at: string;
 }
 
@@ -143,6 +147,12 @@ export const adminApi = {
   sendReminder: (id: number) =>
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/reminder`, { method: 'POST' }, true),
   reminderPreviewUrl: () => `${API_BASE}/admin/reminders/preview?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
+  setTable: (id: number, table: string) =>
+    request<{ success: true; data: GalaRegistration }>(`/admin/registrations/${id}/table`, { method: 'PUT', body: JSON.stringify({ table }) }, true),
+  sendTables: () => request<{ success: boolean; message: string; sent: number; missing: number; failed: string[] }>('/admin/tables/send', { method: 'POST' }, true),
+  sendTableEmail: (id: number) =>
+    request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/table-email`, { method: 'POST' }, true),
+  tablePreviewUrl: () => `${API_BASE}/admin/tables/preview?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   guestLink: () => request<{ success: true; url: string | null }>('/admin/guest-link', {}, true),
   csvUrl: () => `${API_BASE}/admin/registrations.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
 };

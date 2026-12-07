@@ -58,6 +58,9 @@ export async function buildInvitationPage(reg) {
     ADMITS: escapeHtml(admits(reg)),
     QR_SVG: await qrSvg(reg.invite_token),
     RSVP: rsvpBlock(reg),
+    TABLE: reg.table_label && reg.rsvp_status !== 'declined'
+      ? `<div class="table-tag"><small>${reg.registration_type === 'Corporate Table' ? 'Your organisation&rsquo;s table' : 'Your table'}</small>Table ${escapeHtml(reg.table_label)}</div>`
+      : '',
   };
   return PAGE_TEMPLATE.replace(/\{\{([A-Z_]+)\}\}/g, (m, key) => values[key] ?? m);
 }
