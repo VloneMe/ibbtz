@@ -4,7 +4,7 @@ import SponsorModal from '@/components/common/SponsorModal';
 import { seoConfig, generateStructuredData } from '@/config/seo';
 import {
   HeroSection, AboutSection, EditionSection, WhatWeDoSection, AudienceSection,
-  GalaCallout, SponsorshipSection, PartnersSection, FAQSection, ContactStrip,
+  GalaCallout, ArticleFeature, SponsorshipSection, PartnersSection, FAQSection, ContactStrip,
 } from '@/components/home';
 
 const Home = () => {
@@ -34,6 +34,7 @@ const Home = () => {
       <WhatWeDoSection />
       <AudienceSection />
       <GalaCallout />
+      <ArticleFeature />
       <SponsorshipSection onBecomeSponsor={openSponsor} />
       <PartnersSection />
       <FAQSection />

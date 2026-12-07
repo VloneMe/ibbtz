@@ -17,6 +17,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         award: path.resolve(__dirname, 'award.html'),
+        article_two_architects: path.resolve(__dirname, 'article-two-architects-one-code.html'),
       },
     },
   },

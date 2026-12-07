@@ -12,6 +12,7 @@ const navigate = [
   { to: '/', label: 'Home' },
   { to: '/aboutus', label: 'About' },
   { to: '/award', label: 'Impact Business Awards' },
+  { to: '/articles', label: 'Articles' },
   { to: '/contactus', label: 'Contact' },
   { to: '/feedback', label: 'Feedback' },
 ];

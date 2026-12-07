@@ -4,6 +4,7 @@ export { default as EditionSection } from './EditionSection';
 export { default as WhatWeDoSection } from './WhatWeDoSection';
 export { default as AudienceSection } from './AudienceSection';
 export { default as GalaCallout } from './GalaCallout';
+export { default as ArticleFeature } from './ArticleFeature';
 export { default as SponsorshipSection } from './SponsorshipSection';
 export { default as PartnersSection } from './PartnersSection';
 export { default as FAQSection } from './FAQSection';

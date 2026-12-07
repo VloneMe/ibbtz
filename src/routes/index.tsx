@@ -8,6 +8,8 @@ import Feedback from '../pages/Feedback'
 import EventDetail from '../pages/EventDetail'
 import Gallery from '../pages/Gallery'
 import GalaRegistration from '../pages/GalaRegistration'
+import Articles from '../pages/Articles'
+import Article from '../pages/Article'
 import AdminDashboard from '../pages/AdminDashboard'
 import NotFound from '../pages/NotFound'
 
@@ -43,6 +45,14 @@ export const router = createBrowserRouter([
       {
         path: 'feedback',
         element: <Feedback />,
+      },
+      {
+        path: 'articles',
+        element: <Articles />,
+      },
+      {
+        path: 'articles/:slug',
+        element: <Article />,
       },
       {
         path: 'award',
