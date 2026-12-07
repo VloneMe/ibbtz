@@ -7,7 +7,7 @@ import { shell } from './guestForm.js';
 
 /** Number of sponsored places. Change with YOUTH_PLACES in .env. */
 export const youthPlaces = () => Number(process.env.YOUTH_PLACES) || 30;
-export const ID_MAX_BYTES = 5 * 1024 * 1024;
+export const ID_MAX_BYTES = 10 * 1024 * 1024;
 
 /** Works out the real file type from its first bytes, so a renamed file can't pass as an image. */
 export function sniffIdFile(buf) {
@@ -36,7 +36,7 @@ export function youthFormPage({ values = {}, errors = {}, message = '', placesLe
   ${field('phone', 'Personal phone number', 'tel', 'tel')}
   ${field('university', 'University', 'text', 'organization')}
   ${field('position', 'Position in the university government', 'text', 'organization-title')}
-  <div class="f${errors.idFile ? ' bad' : ''}"><label for="idFile">University ID <i>(photo or PDF, up to 5 MB)</i></label>
+  <div class="f${errors.idFile ? ' bad' : ''}"><label for="idFile">University ID <i>(photo or PDF, up to 10 MB)</i></label>
     <input id="idFile" name="idFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf,.heic" required style="width:100%;padding:10px;border:1px dashed #b9a07a;background:#fffaf1;font:14px Arial,sans-serif">
     ${errors.idFile ? `<div class="err">${escapeHtml(errors.idFile)}</div>` : ''}
     ${values.fullName && !errors.idFile ? '<div class="err" style="color:#6c604f">Please choose your ID file again.</div>' : ''}</div>

@@ -660,7 +660,7 @@ app.post('/youthleaders', rateLimit({ windowMs: 10 * 60_000, max: 8 }), (req, re
     if (data.university.length < 2) errors.university = 'University is required';
     if (data.position.length < 2) errors.position = 'Your position in the university government is required';
     let kind = null;
-    if (uploadErr) errors.idFile = uploadErr.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 5 MB. Please upload a smaller photo or PDF.' : 'The file could not be uploaded. Please try again.';
+    if (uploadErr) errors.idFile = uploadErr.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB. Please upload a smaller photo or PDF.' : 'The file could not be uploaded. Please try again.';
     else if (!req.file) errors.idFile = 'Please upload your university ID';
     else if (!(kind = sniffIdFile(req.file.buffer))) errors.idFile = 'Please upload a photo (JPG, PNG, WEBP, HEIC) or a PDF of your university ID';
     const values = { fullName: data.full_name, email: data.email, phone: data.phone, university: data.university, position: data.position };
