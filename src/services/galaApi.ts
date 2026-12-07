@@ -51,6 +51,8 @@ export interface GalaRegistration {
   table_sent_label: string | null;
   table_sent_at: string | null;
   table_status: string | null;
+  replaced_from: string | null;
+  replaced_at: string | null;
   created_at: string;
 }
 
@@ -143,6 +145,8 @@ export const adminApi = {
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/email`, { method: 'POST' }, true),
   addPaid: (data: GuestInput & { attending: boolean }) =>
     request<{ success: true; message: string; data: GalaRegistration }>('/admin/paid-registrations', { method: 'POST', body: JSON.stringify(data) }, true),
+  updateDetails: (id: number, data: Omit<GuestInput, 'registrationType'> & { mode: 'correct' | 'replace'; sendInvitation?: boolean }) =>
+    request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}`, { method: 'PUT', body: JSON.stringify(data) }, true),
   setRsvp: (id: number, response: 'attending' | 'declined' | null) =>
     request<{ success: true; data: GalaRegistration }>(`/admin/registrations/${id}/rsvp`, { method: 'POST', body: JSON.stringify({ response }) }, true),
   addGuest: (data: GuestInput & { attending?: boolean }) =>

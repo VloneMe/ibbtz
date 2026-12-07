@@ -96,6 +96,10 @@ for (const [col, type] of [['reminder_count', 'INTEGER NOT NULL DEFAULT 0'], ['r
   if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
 }
 if (!columns.includes('guest_source')) db.exec(`ALTER TABLE gala_registrations ADD COLUMN guest_source TEXT`);
+// Representatives: who this seat originally belonged to (name, email, phone), and when it was handed over.
+for (const [col, type] of [['replaced_from', 'TEXT'], ['replaced_at', 'TEXT']]) {
+  if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
+}
 
 const insertStmt = db.prepare(`
   INSERT INTO gala_registrations
@@ -352,7 +356,7 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
   const rows = listStmt.all();
-  const base = ['status', 'reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at', 'table_label', 'table_sent_at'];
+  const base = ['status', 'reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at', 'table_label', 'table_sent_at', 'replaced_from', 'replaced_at'];
   const qCols = GALA_QUESTIONS.map((q) => `q${q.number}_${q.id}`);
   const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rowValues = (r) => {
@@ -505,6 +509,40 @@ app.post('/api/admin/paid-registrations', requireAdmin, rateLimit({ windowMs: 60
   const row = getStmt.get(id);
   if (!r.ok) return res.status(502).json({ success: false, message: `${reg.reference} added as paid, but the invitation was not sent: ${r.error}. Use Resend invitation to try again.`, data: row });
   res.status(201).json({ success: true, message: `${reg.reference} added as paid. Invitation sent to ${reg.email}`, data: row });
+});
+
+// Edit a person's details. mode 'correct' fixes typos; mode 'replace' hands the seat to a representative:
+// the original person is kept on record, the old invitation link stops working and the representative gets a new one.
+const updateDetailsStmt = db.prepare(`UPDATE gala_registrations SET full_name = ?, email = ?, phone = ?, organisation = ?, job_title = ? WHERE id = ?`);
+const replaceStmt = db.prepare(`UPDATE gala_registrations SET replaced_from = ?, replaced_at = ?, invite_token = COALESCE(?, invite_token),
+  invite_status = NULL, invite_sent_at = NULL, table_sent_label = NULL, table_sent_at = NULL, table_status = NULL,
+  rsvp_status = CASE WHEN ? THEN 'attending' ELSE rsvp_status END, rsvp_at = CASE WHEN ? THEN ? ELSE rsvp_at END WHERE id = ?`);
+app.put('/api/admin/registrations/:id', requireAdmin, rateLimit({ windowMs: 60_000, max: 60 }), async (req, res) => {
+  const reg = findRegistration(req, res); if (!reg) return;
+  const body = req.body || {};
+  const mode = body.mode === 'replace' ? 'replace' : 'correct';
+  const { data, errors } = validateGuest({ ...body, registrationType: reg.registration_type });
+  if (Object.keys(errors).length) return res.status(400).json({ success: false, message: 'Please correct the highlighted fields.', errors });
+  const invited = Boolean(reg.paid_at || reg.complimentary);
+  const now = new Date().toISOString();
+  updateDetailsStmt.run(data.full_name, data.email, data.phone, data.organisation, data.job_title, reg.id);
+  if (mode === 'replace') {
+    const before = `${reg.full_name} <${reg.email}>${reg.phone ? `, ${reg.phone}` : ''}`;
+    const history = reg.replaced_from ? `${reg.replaced_from}; then ${before}` : before;
+    replaceStmt.run(history.slice(0, 1000), now, invited ? newInviteToken() : null, invited ? 1 : 0, invited ? 1 : 0, now, reg.id);
+    console.log(`[replace] registration #${reg.id} ${reg.reference}: ${reg.email} -> ${data.email}`);
+  } else {
+    console.log(`[edit] registration #${reg.id} ${reg.reference} details corrected`);
+  }
+  const row = getStmt.get(reg.id);
+  const send = invited && (mode === 'replace' || body.sendInvitation);
+  if (!send) return res.json({ success: true, message: `${row.reference} updated`, data: row });
+  const r = await sendInvitationAndRecord(row);
+  const after = getStmt.get(reg.id);
+  if (!r.ok) return res.status(502).json({ success: false, message: `${row.reference} updated, but the invitation was not sent: ${r.error}. Use Resend invitation to try again.`, data: after });
+  res.json({ success: true, message: mode === 'replace'
+    ? `${row.reference} now belongs to ${row.full_name}. A new invitation was sent to ${row.email}; the previous link no longer works.`
+    : `${row.reference} updated. Invitation sent to ${row.email}`, data: after });
 });
 
 // Record an RSVP on someone's behalf (e.g. they replied by phone). null clears it.

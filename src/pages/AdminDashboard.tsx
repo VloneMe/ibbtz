@@ -4,7 +4,7 @@ import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check } from 'lucide-react';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog } from 'lucide-react';
 import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -106,6 +106,7 @@ export default function AdminDashboard() {
   type StatusFilter = 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending' | 'notable';
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [showInterests, setShowInterests] = useState(false);
   const [pendingEmail, setPendingEmail] = useState<number | null>(null);
@@ -463,16 +464,27 @@ export default function AdminDashboard() {
                           <button onClick={() => setPendingDelete(null)} className="px-2 py-1 rounded bg-sand hover:bg-stone text-xs">Cancel</button>
                         </span>
                       ) : (
-                        <button onClick={() => setPendingDelete(r.id)} aria-label={`Delete ${r.full_name}`}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50">
-                          <Trash2 className="h-3.5 w-3.5" />Delete
-                        </button>
+                        <span className="flex flex-wrap gap-1">
+                          <button onClick={() => { setEditing(editing === r.id ? null : r.id); setNotice(null); }} aria-label={`Edit ${r.full_name}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone text-xs font-semibold text-navy hover:bg-sand">
+                            <Pencil className="h-3.5 w-3.5" />Edit
+                          </button>
+                          <button onClick={() => setPendingDelete(r.id)} aria-label={`Delete ${r.full_name}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 text-xs font-semibold text-red-700 hover:bg-red-50">
+                            <Trash2 className="h-3.5 w-3.5" />Delete
+                          </button>
+                        </span>
                       )}
                       </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="font-medium text-ink">{r.full_name}</div>
                       {r.job_title && <div className="text-xs text-ink-muted">{r.job_title}</div>}
+                      {r.replaced_from && (
+                        <div className="mt-1 inline-flex items-center gap-1 rounded bg-sand px-1.5 py-0.5 text-[11px] text-ink" title={`Originally ${r.replaced_from}${r.replaced_at ? ` · changed ${fmtDate(r.replaced_at)}` : ''}`}>
+                          <UserCog className="h-3 w-3" />Representing {r.replaced_from.split(';').pop()!.replace(/^ then /, '').split(' <')[0]}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <a href={`mailto:${r.email}`} className="text-navy hover:underline block">{r.email}</a>
@@ -551,6 +563,14 @@ export default function AdminDashboard() {
                       </div>
                     </td>
                   </tr>
+                  {editing === r.id && (
+                    <tr className="bg-sand/30">
+                      <td colSpan={7} className="px-6 py-5">
+                        <EditDetails row={r} onCancel={() => setEditing(null)} onAuthLost={() => setSignedIn(false)}
+                          onDone={async (message) => { setEditing(null); setError(null); setNotice(message); await load(); }} />
+                      </td>
+                    </tr>
+                  )}
                   {isOpen && (
                     <tr className="bg-sand/30">
                       <td colSpan={7} className="px-6 py-5">
@@ -825,5 +845,89 @@ function RsvpField({ row, onSaved, onAuthLost }: { row: GalaRegistration; onSave
       {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-ink-muted" />}
       {failed && <span className="text-[11px] text-red-700">Not saved</span>}
     </div>
+  );
+}
+
+function EditDetails({ row, onCancel, onDone, onAuthLost }: { row: GalaRegistration; onCancel: () => void; onDone: (message: string) => void; onAuthLost: () => void }) {
+  const invited = !!row.paid_at || !!row.complimentary;
+  const [mode, setMode] = useState<'correct' | 'replace'>('correct');
+  const [form, setForm] = useState({ fullName: row.full_name, email: row.email, phone: row.phone || '', organisation: row.organisation || '', jobTitle: row.job_title || '' });
+  const [sendInvitation, setSendInvitation] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  type K = keyof typeof form;
+  const pick = (m: 'correct' | 'replace') => {
+    setMode(m); setErrors({}); setFormError(null);
+    // A representative usually comes from the same organisation, so keep that and clear the personal details.
+    setForm(m === 'replace'
+      ? { fullName: '', email: '', phone: '', organisation: row.organisation || '', jobTitle: '' }
+      : { fullName: row.full_name, email: row.email, phone: row.phone || '', organisation: row.organisation || '', jobTitle: row.job_title || '' });
+  };
+  const emailChanged = form.email.trim().toLowerCase() !== row.email.toLowerCase();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true); setErrors({}); setFormError(null);
+    try {
+      const res = await adminApi.updateDetails(row.id, { ...form, mode, sendInvitation: mode === 'correct' && sendInvitation });
+      onDone(res.message);
+    } catch (err) {
+      const ae = err as ApiError;
+      if (ae.status === 401) onAuthLost();
+      else if (ae.status === 502) onDone(ae.message);
+      else { setErrors(ae.fieldErrors || {}); setFormError(ae.message); }
+    } finally { setSaving(false); }
+  };
+  const field = (k: K, label: string, type = 'text') => (
+    <div>
+      <Label htmlFor={`edit-${row.id}-${k}`} className="text-sm font-medium text-ink">{label}<span className="text-red-600"> *</span></Label>
+      <Input id={`edit-${row.id}-${k}`} type={type} value={form[k]} required onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} className="field mt-1 bg-white" />
+      {errors[k] && <p className="mt-1 text-xs text-red-600">{errors[k]}</p>}
+    </div>
+  );
+  return (
+    <form onSubmit={submit} className="rounded-sm border border-gold/60 bg-white p-5">
+      <div className="flex items-start justify-between gap-4">
+        <h3 className="font-display text-lg font-semibold text-navy">Edit {row.reference}</h3>
+        <button type="button" onClick={onCancel} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
+      </div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="What are you changing?">
+        {([['correct', 'Correct details', 'Fix a typo in the name, email, phone, company or job title. Same person.'],
+          ['replace', 'Replace with a representative', `Someone else attends instead of ${row.full_name}. Payment, reference${invited ? ', table and seat' : ''} stay the same.`]] as const).map(([m, title, text]) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => pick(m)}
+            className={`rounded-sm border p-3 text-left text-sm transition-colors ${mode === m ? 'border-navy bg-navy/5 ring-1 ring-navy' : 'border-stone hover:bg-sand/50'}`}>
+            <span className="flex items-center gap-2 font-semibold text-ink">{m === 'correct' ? <Pencil className="h-4 w-4" /> : <UserCog className="h-4 w-4" />}{title}</span>
+            <span className="mt-1 block text-ink-muted">{text}</span>
+          </button>
+        ))}
+      </div>
+      {mode === 'replace' && (
+        <p className="mt-3 rounded-sm bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Enter the representative&rsquo;s details. {row.full_name} stays on record as the original registrant.
+          {invited ? ' Their invitation link and QR code stop working, and the representative is emailed a new invitation and QR code, marked as attending.' : ' They have not paid yet, so no invitation is sent.'}
+        </p>
+      )}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {field('fullName', 'Full name')}
+        {field('email', 'Personal email', 'email')}
+        {field('phone', 'Personal phone number', 'tel')}
+        {field('organisation', 'Organisation / company')}
+        {field('jobTitle', 'Job title')}
+      </div>
+      {mode === 'correct' && invited && (
+        <label className="mt-4 inline-flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" checked={sendInvitation || false} onChange={(e) => setSendInvitation(e.target.checked)} className="h-4 w-4 accent-navy" />
+          Send their invitation again{emailChanged ? ' to the new email' : ''} (same link)
+        </label>
+      )}
+      {formError && <p className="mt-3 text-sm text-red-600">{formError}</p>}
+      <div className="mt-5 flex gap-2">
+        <Button type="submit" disabled={saving} className="btn-primary">
+          {saving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : mode === 'replace' ? <UserCog className="h-4 w-4 mr-2" /> : <Check className="h-4 w-4 mr-2" />}
+          {saving ? 'Saving…' : mode === 'replace' ? (invited ? 'Replace and send new invitation' : 'Replace') : 'Save changes'}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel} className="btn-outline">Cancel</Button>
+      </div>
+    </form>
   );
 }
