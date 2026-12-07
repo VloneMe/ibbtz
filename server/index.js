@@ -330,7 +330,7 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
   const rows = listStmt.all();
-  const base = ['reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at'];
+  const base = ['status', 'reference', 'legacy_reference', 'created_at', 'full_name', 'email', 'phone', 'organisation', 'job_title', 'registration_type', 'payment_method', 'amount', 'paid_at', 'invite_status', 'invite_sent_at', 'rsvp_status', 'rsvp_at', 'complimentary', 'guest_source', 'reminder_count', 'reminder_sent_at'];
   const qCols = GALA_QUESTIONS.map((q) => `q${q.number}_${q.id}`);
   const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rowValues = (r) => {
@@ -340,7 +340,8 @@ app.get('/api/admin/registrations.csv', requireAdmin, (_req, res) => {
       const vals = parsed[q.id] || [];
       return vals.map((v) => (v === OTHER && parsed.challengeOther ? `Other: ${parsed.challengeOther}` : v)).join('; ');
     });
-    return [...base.map((c) => r[c]), ...answers].map(esc).join(',');
+    const status = r.complimentary ? 'Invited guest' : r.paid_at ? 'Paid' : 'Awaiting payment';
+    return [...base.map((c) => (c === 'status' ? status : r[c])), ...answers].map(esc).join(',');
   };
   const csv = [[...base, ...qCols].join(','), ...rows.map(rowValues)].join('\n');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');

@@ -4,7 +4,7 @@ import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, User, Building2, Wallet, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink } from 'lucide-react';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink } from 'lucide-react';
 import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -53,17 +53,39 @@ function LoginCard({ onSuccess }: { onSuccess: () => void }) {
   );
 }
 
-function StatCard({ icon: Icon, label, value, sub }: { icon: ElementType; label: string; value: string | number; sub?: string }) {
+/** Which status view a row belongs to. */
+function matchesStatus(r: GalaRegistration, f: 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending') {
+  switch (f) {
+    case 'registered': return !r.complimentary;
+    case 'unpaid': return !r.paid_at && !r.complimentary;
+    case 'paid': return !!r.paid_at && !r.complimentary;
+    case 'guests': return !!r.complimentary;
+    case 'attending': return (!!r.paid_at || !!r.complimentary) && r.rsvp_status === 'attending';
+    default: return true;
+  }
+}
+
+const TONES = { navy: 'bg-sand text-navy', amber: 'bg-amber-50 text-amber-800', green: 'bg-green-50 text-green-700' } as const;
+function StatusTile({ icon: Icon, label, value, sub, active, onClick, tone = 'navy', action }: {
+  icon: ElementType; label: string; value: number; sub?: string; active: boolean; onClick: () => void;
+  tone?: keyof typeof TONES; action?: { label: string; onClick: () => void };
+}) {
   return (
-    <div className="bg-white p-5 rounded-sm border border-stone">
+    <div role="button" tabIndex={0} onClick={onClick} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}
+      aria-pressed={active} title={`Show ${label.toLowerCase()}`}
+      className={`cursor-pointer bg-white p-5 rounded-sm border text-left transition-shadow hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-navy ${active ? 'border-navy ring-1 ring-navy' : 'border-stone'}`}>
       <div className="flex items-center gap-3 mb-2">
-        <div className="w-9 h-9 bg-sand rounded-full flex items-center justify-center"><Icon className="h-4 w-4 text-navy" /></div>
+        <div className={`w-9 h-9 rounded-full flex items-center justify-center ${TONES[tone]}`}><Icon className="h-4 w-4" /></div>
         <span className="text-sm text-ink-muted">{label}</span>
       </div>
-      <div className={typeof value === 'number'
-        ? 'font-display text-3xl font-semibold tabular-nums text-navy'
-        : 'font-sans text-xl font-bold leading-snug tabular-nums text-navy'}>{value}</div>
+      <div className="font-display text-3xl font-semibold tabular-nums text-navy">{value}</div>
       {sub && <div className="text-xs text-ink-muted mt-1">{sub}</div>}
+      {action && (
+        <button type="button" onClick={(e) => { e.stopPropagation(); action.onClick(); }}
+          className="mt-3 inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+          <BellRing className="h-3.5 w-3.5" />{action.label}
+        </button>
+      )}
     </div>
   );
 }
@@ -76,6 +98,8 @@ export default function AdminDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('All');
+  type StatusFilter = 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'attending';
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [showInterests, setShowInterests] = useState(false);
@@ -150,10 +174,34 @@ export default function AdminDashboard() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((r) =>
-      (typeFilter === 'All' || (typeFilter === 'Invited guests' ? r.complimentary : !r.complimentary && r.registration_type === typeFilter)) &&
+      (typeFilter === 'All' || r.registration_type === typeFilter) &&
+      matchesStatus(r, statusFilter) &&
       (!q || [r.reference, r.legacy_reference, r.full_name, r.email, r.phone, r.organisation, r.job_title, r.payment_method, r.amount, r.interests].some((v) => (v || '').toLowerCase().includes(q))),
     );
-  }, [rows, query, typeFilter]);
+  }, [rows, query, typeFilter, statusFilter]);
+
+  const counts = useMemo(() => {
+    const registered = rows.filter((r) => !r.complimentary);
+    const invited = rows.filter((r) => r.paid_at || r.complimentary);
+    return {
+      all: rows.length,
+      registered: registered.length,
+      individual: registered.filter((r) => r.registration_type === 'Individual').length,
+      corporate: registered.filter((r) => r.registration_type === 'Corporate Table').length,
+      unpaid: rows.filter((r) => matchesStatus(r, 'unpaid')).length,
+      neverReminded: rows.filter((r) => matchesStatus(r, 'unpaid') && !r.reminder_sent_at).length,
+      paid: rows.filter((r) => matchesStatus(r, 'paid')).length,
+      guests: rows.filter((r) => matchesStatus(r, 'guests')).length,
+      guestsViaLink: rows.filter((r) => r.complimentary && r.guest_source === 'link').length,
+      attending: invited.filter((r) => r.rsvp_status === 'attending').length,
+      declined: invited.filter((r) => r.rsvp_status === 'declined').length,
+      noReply: invited.filter((r) => !r.rsvp_status).length,
+    };
+  }, [rows]);
+  const showStatus = (f: StatusFilter) => {
+    setStatusFilter(f); setTypeFilter('All');
+    document.getElementById('registrations-table')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   if (!signedIn) {
     return (
@@ -163,7 +211,6 @@ export default function AdminDashboard() {
     );
   }
 
-  const types = stats?.byRegistrationType || {};
 
   return (
     <main className="min-h-screen bg-ivory text-ink">
@@ -231,7 +278,7 @@ export default function AdminDashboard() {
         {showGuestForm && (
           <GuestForm
             onCancel={() => setShowGuestForm(false)}
-            onDone={async (message) => { setShowGuestForm(false); setError(null); setNotice(message); setTypeFilter('All'); await load(); }}
+            onDone={async (message) => { setShowGuestForm(false); setError(null); setNotice(message); setTypeFilter('All'); setStatusFilter('all'); await load(); }}
             onAuthLost={() => setSignedIn(false)}
           />
         )}
@@ -245,12 +292,17 @@ export default function AdminDashboard() {
 
         {stats && (
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-            <StatCard icon={Users} label="Total registrations" value={stats.total} sub={`${stats.last7Days} in the last 7 days · plus ${stats.guests} invited guest${stats.guests === 1 ? '' : 's'}`} />
-            <StatCard icon={User} label="Individual" value={types['Individual'] || 0} />
-            <StatCard icon={Building2} label="Corporate tables" value={types['Corporate Table'] || 0} />
-            <StatCard icon={Wallet} label="Expected revenue" value={fmtTsh(stats.expectedRevenueTsh)} sub="Based on selected amounts" />
-            <StatCard icon={BadgeCheck} label="Paid" value={`${stats.paid} of ${stats.total}`}
-              sub={`${fmtTsh(stats.receivedTsh)} received · RSVP: ${stats.attending} attending, ${stats.declined} declined`} />
+            <StatusTile icon={Users} label="Registered" value={counts.registered} active={statusFilter === 'registered'} onClick={() => showStatus('registered')}
+              sub={`${counts.individual} individual · ${counts.corporate} corporate table${counts.corporate === 1 ? '' : 's'}`} />
+            <StatusTile icon={Clock} tone="amber" label="Awaiting payment" value={counts.unpaid} active={statusFilter === 'unpaid'} onClick={() => showStatus('unpaid')}
+              sub={counts.unpaid ? (counts.neverReminded ? `${counts.neverReminded} not reminded yet` : 'All have been reminded') : 'Nobody to remind'}
+              action={counts.unpaid ? { label: 'Send reminder', onClick: () => { setShowReminder(true); setShowGuestForm(false); setNotice(null); window.scrollTo({ top: 0, behavior: 'smooth' }); } } : undefined} />
+            <StatusTile icon={BadgeCheck} tone="green" label="Paid" value={counts.paid} active={statusFilter === 'paid'} onClick={() => showStatus('paid')}
+              sub={`${fmtTsh(stats.receivedTsh)} received of ${fmtTsh(stats.expectedRevenueTsh)}`} />
+            <StatusTile icon={Gift} label="Invited guests" value={counts.guests} active={statusFilter === 'guests'} onClick={() => showStatus('guests')}
+              sub={`No payment · ${counts.guestsViaLink} via guest link`} />
+            <StatusTile icon={CheckCircle2} tone="green" label="Attending (RSVP)" value={counts.attending} active={statusFilter === 'attending'} onClick={() => showStatus('attending')}
+              sub={`${counts.declined} declined · ${counts.noReply} no reply yet`} />
           </div>
         )}
 
@@ -296,21 +348,27 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        <div className="bg-white rounded-sm border border-stone">
+        <div id="registrations-table" className="scroll-mt-24 bg-white rounded-sm border border-stone">
           <div className="p-4 flex flex-wrap gap-3 items-center border-b border-stone">
             <div className="relative flex-1 min-w-[220px]">
               <Search className="h-4 w-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search name, email, phone, organisation..."
                 className="field pl-9" />
             </div>
-            <div className="flex gap-1">
-              {['All', 'Individual', 'Corporate Table', 'Invited guests'].map((t) => (
-                <button key={t} onClick={() => setTypeFilter(t)}
-                  className={`px-3 py-1.5 rounded-md text-sm transition-colors ${typeFilter === t ? 'bg-navy text-white' : 'bg-sand text-ink-muted hover:bg-stone'}`}>
-                  {t}
+            <div className="flex flex-wrap gap-1">
+              {([['all', 'Everyone', counts.all], ['registered', 'Registered', counts.registered], ['unpaid', 'Awaiting payment', counts.unpaid], ['paid', 'Paid', counts.paid], ['guests', 'Invited guests', counts.guests], ['attending', 'Attending', counts.attending]] as const).map(([f, label, n]) => (
+                <button key={f} onClick={() => setStatusFilter(f)}
+                  className={`px-3 py-1.5 rounded-md text-sm transition-colors ${statusFilter === f ? 'bg-navy text-white' : 'bg-sand text-ink-muted hover:bg-stone'}`}>
+                  {label} <span className="tabular-nums opacity-70">{n}</span>
                 </button>
               ))}
             </div>
+            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Registration type"
+              className="h-9 rounded-md border border-stone bg-white px-2 text-sm text-ink">
+              <option value="All">All types</option>
+              <option value="Individual">Individual</option>
+              <option value="Corporate Table">Corporate table</option>
+            </select>
             <span className="text-sm text-ink-muted ml-auto">{filtered.length} of {rows.length}</span>
           </div>
 
@@ -318,7 +376,7 @@ export default function AdminDashboard() {
             <table className="w-full text-sm">
               <thead className="text-left text-ink-muted bg-sand/60">
                 <tr>
-                  {['Reference', 'Name', 'Contact', 'Organisation', 'Type', 'Email', 'Payment'].map((h) => (
+                  {['Reference', 'Name', 'Contact', 'Organisation', 'Type', 'Email', 'Status'].map((h) => (
                     <th key={h} className="px-4 py-3 font-semibold whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
@@ -328,7 +386,7 @@ export default function AdminDashboard() {
                   <tr><td colSpan={7} className="px-4 py-10 text-center text-ink-muted"><Loader2 className="h-5 w-5 animate-spin inline mr-2" />Loading...</td></tr>
                 )}
                 {!loading && filtered.length === 0 && (
-                  <tr><td colSpan={7} className="px-4 py-10 text-center text-ink-muted">{rows.length ? 'No registrations match your search.' : 'No registrations yet.'}</td></tr>
+                  <tr><td colSpan={7} className="px-4 py-10 text-center text-ink-muted">{rows.length ? 'Nobody matches this view.' : 'No registrations yet.'}</td></tr>
                 )}
                 {filtered.map((r) => {
                   const { answers, other } = parseInterests(r.interests);
