@@ -108,12 +108,12 @@ export default function GalaRegistrationForm({ className = '' }: { className?: s
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
-              <Label htmlFor="gala-email" className="field-label">Email Address *</Label>
+              <Label htmlFor="gala-email" className="field-label">Personal Email Address *</Label>
               <Input id="gala-email" type="email" {...register('email')} className={inputClass(!!errors.email)} placeholder="jane@company.com" autoComplete="email" />
               {errors.email && <p className="text-red-600 text-sm mt-1">{errors.email.message}</p>}
             </div>
             <div>
-              <Label htmlFor="gala-phone" className="field-label">Phone Number *</Label>
+              <Label htmlFor="gala-phone" className="field-label">Personal Phone Number *</Label>
               <Input id="gala-phone" type="tel" {...register('phone')} className={inputClass(!!errors.phone)} placeholder="+255 7xx xxx xxx" autoComplete="tel" />
               {errors.phone && <p className="text-red-600 text-sm mt-1">{errors.phone.message}</p>}
             </div>

@@ -651,8 +651,8 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
       <p className="mt-6 text-sm font-semibold text-ink">Or add a guest yourself</p>
       <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {field('fullName', 'Full name', { required: true })}
-        {field('email', 'Email', { type: 'email', required: true })}
-        {field('phone', 'Phone', { type: 'tel', required: true })}
+        {field('email', 'Personal email', { type: 'email', required: true })}
+        {field('phone', 'Personal phone number', { type: 'tel', required: true })}
         {field('organisation', 'Organisation / company', { required: true })}
         {field('jobTitle', 'Job title', { required: true })}
         <div>

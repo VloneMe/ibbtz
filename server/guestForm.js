@@ -67,8 +67,8 @@ export function guestFormPage({ action, values = {}, errors = {}, message = '' }
   <div class="details"><div><b>Date</b><span>${EVENT.date}</span></div><div><b>Time</b><span>${EVENT.time}</span></div><div><b>Venue</b><span>${EVENT.venue}</span></div></div>
   ${message ? `<div class="alert" role="alert">${escapeHtml(message)}</div>` : ''}
   ${field('fullName', 'Full name', 'text', { autocomplete: 'name' })}
-  ${field('email', 'Email', 'email', { autocomplete: 'email' })}
-  ${field('phone', 'Phone', 'tel', { autocomplete: 'tel' })}
+  ${field('email', 'Personal email', 'email', { autocomplete: 'email' })}
+  ${field('phone', 'Personal phone number', 'tel', { autocomplete: 'tel' })}
   ${field('organisation', 'Organisation / company', 'text', { autocomplete: 'organization' })}
   ${field('jobTitle', 'Job title', 'text', { autocomplete: 'organization-title' })}
   <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
