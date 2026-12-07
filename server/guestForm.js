@@ -69,8 +69,8 @@ export function guestFormPage({ action, values = {}, errors = {}, message = '' }
   ${field('fullName', 'Full name', 'text', { autocomplete: 'name' })}
   ${field('email', 'Email', 'email', { autocomplete: 'email' })}
   ${field('phone', 'Phone', 'tel', { autocomplete: 'tel' })}
-  ${field('organisation', 'Organisation', 'text', { optional: true, autocomplete: 'organization' })}
-  ${field('jobTitle', 'Job title', 'text', { optional: true, autocomplete: 'organization-title' })}
+  ${field('organisation', 'Organisation / company', 'text', { autocomplete: 'organization' })}
+  ${field('jobTitle', 'Job title', 'text', { autocomplete: 'organization-title' })}
   <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
   <fieldset${errors.response ? ' class="bad"' : ''}><legend>Kindly RSVP</legend>
     <div class="choice">

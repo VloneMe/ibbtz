@@ -164,6 +164,9 @@ function validateGuest(body) {
   };
   if (data.full_name.length < 2) errors.fullName = 'Full name is required';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) errors.email = 'A valid email address is required';
+  if (data.phone.replace(/\D/g, '').length < 7) errors.phone = 'A valid phone number is required';
+  if (data.organisation.length < 2) errors.organisation = 'Organisation / company is required';
+  if (!data.job_title || data.job_title.length < 2) errors.jobTitle = 'Job title is required';
   if (!REGISTRATION_TYPES.includes(data.registration_type)) errors.registrationType = 'Please choose a registration type';
   return { data, errors };
 }
@@ -184,6 +187,7 @@ function validateRegistration(body) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) errors.email = 'A valid email address is required';
   if (data.phone.replace(/\D/g, '').length < 7) errors.phone = 'A valid phone number is required';
   if (data.organisation.length < 2) errors.organisation = 'Organisation / company is required';
+  if (!data.job_title || data.job_title.length < 2) errors.jobTitle = 'Job title is required';
   if (!REGISTRATION_TYPES.includes(data.registration_type)) errors.registrationType = 'Please choose a registration type';
   if (data.payment_method && !PAYMENT_METHODS.includes(data.payment_method)) errors.paymentMethod = 'Invalid payment method';
   // The price is fixed by the registration type, so never store a mismatched amount.
@@ -489,7 +493,6 @@ app.post('/rsvp/:code', rateLimit({ windowMs: 10 * 60_000, max: 10 }), async (re
   const action = `/rsvp/${req.params.code}`;
   if (clean(body.website)) return res.type('html').send(guestAlreadyListedPage(clean(body.email))); // bot trap
   const { data, errors } = validateGuest({ ...body, registrationType: 'Individual' });
-  if (data.phone.replace(/\D/g, '').length < 7) errors.phone = 'A valid phone number is required';
   const response = String(body.response || '');
   if (!RSVP_RESPONSES.includes(response)) errors.response = 'Please choose whether you will attend';
   if (Object.keys(errors).length) {

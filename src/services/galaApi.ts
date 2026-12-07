@@ -13,7 +13,7 @@ export const galaRegistrationSchema = z.object({
   email: z.string().trim().email('A valid email address is required').max(200),
   phone: z.string().trim().min(7, 'A valid phone number is required').max(40),
   organisation: z.string().trim().min(2, 'Organisation / company is required').max(200),
-  jobTitle: z.string().trim().max(200).optional().or(z.literal('')),
+  jobTitle: z.string().trim().min(2, 'Job title is required').max(200),
   registrationType: z.enum(REGISTRATION_TYPES, { message: 'Please choose a registration type' }),
   paymentMethod: z.enum(PAYMENT_METHODS).optional().or(z.literal('')),
   amount: z.enum(AMOUNTS).optional().or(z.literal('')),

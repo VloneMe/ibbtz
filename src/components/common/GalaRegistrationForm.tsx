@@ -126,8 +126,9 @@ export default function GalaRegistrationForm({ className = '' }: { className?: s
               {errors.organisation && <p className="text-red-600 text-sm mt-1">{errors.organisation.message}</p>}
             </div>
             <div>
-              <Label htmlFor="gala-jobTitle" className="field-label">Job Title / Position</Label>
+              <Label htmlFor="gala-jobTitle" className="field-label">Job Title / Position *</Label>
               <Input id="gala-jobTitle" {...register('jobTitle')} className={inputClass(!!errors.jobTitle)} placeholder="e.g. Managing Director" autoComplete="organization-title" />
+              {errors.jobTitle && <p className="text-red-600 text-sm mt-1">{errors.jobTitle.message}</p>}
             </div>
           </div>
         </fieldset>

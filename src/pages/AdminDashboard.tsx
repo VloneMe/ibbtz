@@ -652,9 +652,9 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
       <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {field('fullName', 'Full name', { required: true })}
         {field('email', 'Email', { type: 'email', required: true })}
-        {field('phone', 'Phone', { type: 'tel', placeholder: 'Optional' })}
-        {field('organisation', 'Organisation', { placeholder: 'Optional' })}
-        {field('jobTitle', 'Job title', { placeholder: 'Optional' })}
+        {field('phone', 'Phone', { type: 'tel', required: true })}
+        {field('organisation', 'Organisation / company', { required: true })}
+        {field('jobTitle', 'Job title', { required: true })}
         <div>
           <Label htmlFor="guest-registrationType" className="text-sm font-medium text-ink">Admits</Label>
           <select id="guest-registrationType" value={form.registrationType} onChange={set('registrationType')}
