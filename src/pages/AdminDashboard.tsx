@@ -200,7 +200,7 @@ export default function AdminDashboard() {
               <button type="button" onClick={() => setShowReminder(false)} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
             </div>
             <blockquote className="mt-4 border-l-4 border-gold bg-sand/50 px-4 py-3 text-sm text-ink">
-              “You are reminded to pay for your registration for the Impact Business Awards 2026. Registration closes on <strong>Wednesday, 9 December 2026 at midnight</strong>.” Followed by their reference, amount due and the Pay Bill numbers.
+              “Thank you from the IBB+ and IBA Secretariat for registering for the Impact Business Awards 2026. Registration closes on <strong>Wednesday, 9 December 2026 at midnight</strong>.” Followed by their reference, amount due, the Pay Bill numbers and who to call about payment.
               <a href={adminApi.reminderPreviewUrl()} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 font-semibold text-navy hover:underline">Preview email <ExternalLink className="h-3.5 w-3.5" /></a>
             </blockquote>
             {unpaid.length === 0 ? (

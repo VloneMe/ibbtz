@@ -1,8 +1,10 @@
 // Payment reminder for registrants who have not paid yet. Same look as the confirmation email.
 
-import { sendEmail, escapeHtml, displayName, reference, PAYMENT_ACCOUNT_NAME, PAYBILLS, CONTACT_EMAIL, CONTACT_PHONE, paymentSupportHtml, paymentSupportText } from './email.js';
+import { sendEmail, escapeHtml, displayName, reference, PAYMENT_ACCOUNT_NAME, PAYBILLS, CONTACT_EMAIL, paymentSupportHtml, paymentSupportText } from './email.js';
 
 const SITE_URL = 'https://ibbplus.com';
+const SIGNATORY = 'The IBB+ and IBA Secretariat';
+const QUESTIONS_PHONE = { display: '+255 759 111 172', tel: '+255759111172' };
 const AMOUNT_BY_TYPE = { 'Individual': 'Tsh 150,000', 'Corporate Table': 'Tsh 2,000,000' };
 
 /** When registration closes, as written in the reminder. Change with REGISTRATION_CLOSES in .env. */
@@ -13,7 +15,7 @@ export function buildReminderEmail(reg) {
   const name = displayName(reg.full_name);
   const amount = reg.amount || AMOUNT_BY_TYPE[reg.registration_type] || '';
   const closes = registrationCloses();
-  const subject = `Payment reminder: Impact Business Awards 2026 (${ref})`;
+  const subject = `Complete your registration: Impact Business Awards 2026 (${ref})`;
 
   const navy = '#012557';
   const gold = '#c9a227';
@@ -45,7 +47,7 @@ export function buildReminderEmail(reg) {
 <title>${escapeHtml(subject)}</title>
 </head>
 <body style="margin:0;padding:0;background:#f8f6f1;font-family:Helvetica,Arial,sans-serif;color:${ink};">
-  <div style="display:none;max-height:0;overflow:hidden;">You are reminded to pay for your registration. Registration closes on ${escapeHtml(closes)}.</div>
+  <div style="display:none;max-height:0;overflow:hidden;">Thank you for registering. Registration closes on ${escapeHtml(closes)}. Please complete your payment.</div>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8f6f1;">
     <tr>
       <td align="center" style="padding:32px 16px;">
@@ -58,10 +60,10 @@ export function buildReminderEmail(reg) {
           </tr>
           <tr>
             <td style="padding:36px 32px 8px;">
-              <h1 style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:1.3;font-weight:700;color:${navy};">Payment reminder</h1>
+              <h1 style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:26px;line-height:1.3;font-weight:700;color:${navy};">Thank you for registering</h1>
               <p style="margin:0 0 16px;font-size:15px;line-height:1.7;">Dear ${escapeHtml(name)},</p>
-              <p style="margin:0 0 16px;font-size:15px;line-height:1.7;">You are reminded to pay for your registration for the <strong>Impact Business Awards 2026</strong>.</p>
-              <p style="margin:0 0 24px;font-size:15px;line-height:1.7;">Registration closes on <strong>${escapeHtml(closes)}</strong>.</p>
+              <p style="margin:0 0 16px;font-size:15px;line-height:1.7;">Thank you from the IBB+ and IBA Secretariat for registering for the <strong>Impact Business Awards 2026</strong>.</p>
+              <p style="margin:0 0 24px;font-size:15px;line-height:1.7;">Registration closes on <strong>${escapeHtml(closes)}</strong>. To confirm your place, please complete your payment using the details below.</p>
             </td>
           </tr>
           <tr>
@@ -84,14 +86,14 @@ export function buildReminderEmail(reg) {
                 </tr>
               </table>
               <p style="margin:20px 0 0;font-size:15px;line-height:1.7;">Once you have paid, please reply to this email with your transaction confirmation message and your reference <strong>${escapeHtml(ref)}</strong>. We will then send your personal invitation.</p>
-              <p style="margin:12px 0 0;font-size:14px;line-height:1.7;color:${muted};">If you have already paid, thank you. Please reply with your transaction message so we can confirm your place.</p>
-              <p style="margin:12px 0 0;font-size:15px;line-height:1.7;">Any issue with your payment? Call ${paymentSupportHtml(navy)}.</p>
+              <p style="margin:12px 0 0;font-size:15px;line-height:1.7;">If you have already paid, thank you. Kindly reply with your transaction message so we can confirm your place.</p>
+              <p style="margin:12px 0 0;font-size:15px;line-height:1.7;">Payment issue? Please call ${paymentSupportHtml(navy)}.</p>
             </td>
           </tr>
           <tr>
-            <td style="padding:28px 32px 36px;">
-              <p style="margin:0 0 16px;font-size:15px;line-height:1.7;">If you have any questions, contact us at <a href="mailto:${CONTACT_EMAIL}" style="color:${navy};font-weight:600;">${CONTACT_EMAIL}</a> or call <a href="tel:${CONTACT_PHONE.replace(/\s/g, '')}" style="color:${navy};font-weight:600;text-decoration:none;">${CONTACT_PHONE}</a>.</p>
-              <p style="margin:16px 0 0;font-size:15px;line-height:1.6;">Warm regards,<br><strong>The IBB+ Team</strong><br><span style="color:${muted};">${escapeHtml(PAYMENT_ACCOUNT_NAME)}</span></p>
+            <td style="padding:12px 32px 36px;">
+              <p style="margin:0 0 16px;font-size:15px;line-height:1.7;">Other questions: <a href="mailto:${CONTACT_EMAIL}" style="color:${navy};font-weight:600;">${CONTACT_EMAIL}</a> or <a href="tel:${QUESTIONS_PHONE.tel}" style="color:${navy};font-weight:600;text-decoration:none;">${QUESTIONS_PHONE.display}</a>.</p>
+              <p style="margin:16px 0 0;font-size:15px;line-height:1.6;">Best regards,<br><strong>${SIGNATORY}</strong><br><span style="color:${muted};">${escapeHtml(PAYMENT_ACCOUNT_NAME)}</span></p>
             </td>
           </tr>
           <tr>
@@ -111,8 +113,9 @@ export function buildReminderEmail(reg) {
   const text = [
     `Dear ${name},`,
     '',
-    'You are reminded to pay for your registration for the Impact Business Awards 2026.',
-    `Registration closes on ${closes}.`,
+    'Thank you from the IBB+ and IBA Secretariat for registering for the Impact Business Awards 2026.',
+    '',
+    `Registration closes on ${closes}. To confirm your place, please complete your payment using the details below.`,
     '',
     ...summary.map(([k, v]) => `${k}: ${v}`),
     '',
@@ -121,13 +124,14 @@ export function buildReminderEmail(reg) {
     ...PAYBILLS.map((p) => `${p.network} Pay Bill: ${p.number}`),
     '',
     `Once you have paid, please reply to this email with your transaction confirmation message and your reference ${ref}. We will then send your personal invitation.`,
-    'If you have already paid, thank you. Please reply with your transaction message so we can confirm your place.',
-    `Any issue with your payment? Call ${paymentSupportText()}.`,
     '',
-    `Questions? ${CONTACT_EMAIL} or ${CONTACT_PHONE}.`,
+    'If you have already paid, thank you. Kindly reply with your transaction message so we can confirm your place.',
     '',
-    'Warm regards,',
-    'The IBB+ Team',
+    `Payment issue? Please call ${paymentSupportText()}.`,
+    `Other questions: ${CONTACT_EMAIL} or ${QUESTIONS_PHONE.display}.`,
+    '',
+    'Best regards,',
+    SIGNATORY,
     PAYMENT_ACCOUNT_NAME,
     SITE_URL,
   ].join('\n');
