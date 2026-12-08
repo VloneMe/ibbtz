@@ -1,7 +1,11 @@
 // Sponsored Youth Leaders: application page (with university ID upload), and the emails for
 // "application received" and "not approved". Approval itself sends the normal invitation (youth wording).
 
-import { escapeHtml, displayName, sendEmail, CONTACT_EMAIL, CONTACT_PHONE } from './email.js';
+import { escapeHtml, displayName, sendEmail, CONTACT_EMAIL } from './email.js';
+
+/** Contact number for Youth Leader questions (emails and pages). */
+const YOUTH_PHONE = { display: '0753 111 176', tel: '+255753111176' };
+const youthPhoneHtml = (color) => `<a href="tel:${YOUTH_PHONE.tel}" style="color:${color};font-weight:600;text-decoration:none;white-space:nowrap;">${YOUTH_PHONE.display}</a>`;
 import { EVENT } from './invitation.js';
 import { shell } from './guestForm.js';
 
@@ -47,7 +51,7 @@ export function youthFormPage({ values = {}, errors = {}, message = '', placesLe
   return shell(`Youth Leaders | ${EVENT.name}`, body);
 }
 
-const card = (html) => `<div class="card"><p class="lead" style="margin:0">${html}</p><p class="note">Questions? <a href="mailto:${CONTACT_EMAIL}" style="color:#8b6838">${CONTACT_EMAIL}</a> or ${CONTACT_PHONE}</p></div>`;
+const card = (html) => `<div class="card"><p class="lead" style="margin:0">${html}</p><p class="note">Questions? <a href="mailto:${CONTACT_EMAIL}" style="color:#8b6838">${CONTACT_EMAIL}</a> or ${youthPhoneHtml('#8b6838')}</p></div>`;
 export const youthReceivedPage = (email) => shell(`Application received | ${EVENT.name}`, card(`Thank you. Your application has been received and will be reviewed. We will email you at <strong>${escapeHtml(email)}</strong> once a decision has been made.`));
 export const youthAlreadyAppliedPage = (email) => shell(`Application received | ${EVENT.name}`, card(`An application with <strong>${escapeHtml(email)}</strong> has already been received. We will email you once it has been reviewed.`));
 export const youthFullPage = () => shell(`Youth Leaders | ${EVENT.name}`, card(`All ${youthPlaces()} sponsored Youth Leader places have been filled. Thank you for your interest.`));
@@ -62,10 +66,10 @@ const simpleEmail = (title, paragraphs) => {
 <tr><td style="padding:34px 32px 30px;">
 <h1 style="margin:0 0 20px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.3;color:#012557;">${escapeHtml(title)}</h1>
 ${paragraphs.map((p) => `<p style="margin:0 0 16px;font-size:15px;line-height:1.7;">${p}</p>`).join('')}
-<p style="margin:16px 0 0;font-size:15px;line-height:1.7;">Questions? <a href="mailto:${CONTACT_EMAIL}" style="color:#012557;font-weight:600;">${CONTACT_EMAIL}</a> or ${CONTACT_PHONE}.</p>
+<p style="margin:16px 0 0;font-size:15px;line-height:1.7;">Questions? <a href="mailto:${CONTACT_EMAIL}" style="color:#012557;font-weight:600;">${CONTACT_EMAIL}</a> or ${youthPhoneHtml('#012557')}.</p>
 <p style="margin:16px 0 0;font-size:15px;line-height:1.6;">Best regards,<br><strong>The IBB+ and IBA Secretariat</strong></p>
 </td></tr></table></td></tr></table></body></html>`;
-  const text = [...paragraphs.map((p) => p.replace(/<[^>]+>/g, '')), `Questions? ${CONTACT_EMAIL} or ${CONTACT_PHONE}.`, '', 'Best regards,', 'The IBB+ and IBA Secretariat'].join('\n\n');
+  const text = [...paragraphs.map((p) => p.replace(/<[^>]+>/g, '')), `Questions? ${CONTACT_EMAIL} or ${YOUTH_PHONE.display}.`, '', 'Best regards,', 'The IBB+ and IBA Secretariat'].join('\n\n');
   return { html, text };
 };
 

@@ -89,6 +89,7 @@ export function buildInvitationEmail(reg) {
   const firstName = displayName(reg.full_name).split(/\s+/)[0];
   const youth = reg.category === 'youth';
   const guest = Boolean(reg.complimentary) && !youth;
+  const phone = youth ? '0753 111 176' : CONTACT_PHONE; // Youth Leader questions go to a dedicated number
   const detail = (label, value) => `
                       <td width="33%" align="center" valign="top" style="padding:14px 4px;">
                         <div style="font:bold 9px Arial,sans-serif;letter-spacing:2px;text-transform:uppercase;color:${goldDeep};">${label}</div>
@@ -151,7 +152,7 @@ export function buildInvitationEmail(reg) {
                   </td>
                 </tr>
               </table>
-              <p align="center" style="margin:22px 0 0;font:12px/1.7 Arial,sans-serif;color:${muted};text-align:center;">Questions? <a href="mailto:${CONTACT_EMAIL}" style="color:${goldDeep};">${CONTACT_EMAIL}</a> or ${CONTACT_PHONE}</p>
+              <p align="center" style="margin:22px 0 0;font:12px/1.7 Arial,sans-serif;color:${muted};text-align:center;">Questions? <a href="mailto:${CONTACT_EMAIL}" style="color:${goldDeep};">${CONTACT_EMAIL}</a> or ${phone}</p>
             </td>
           </tr>
           <tr>
@@ -187,7 +188,7 @@ export function buildInvitationEmail(reg) {
     `Your invitation, RSVP and entry pass: ${url}`,
     `Present the QR code at the entrance. Admits ${admits(reg)}. Reference ${ref}.`,
     '',
-    `Questions? ${CONTACT_EMAIL} or ${CONTACT_PHONE}`,
+    `Questions? ${CONTACT_EMAIL} or ${phone}`,
     '',
     EVENT.motto.toUpperCase(),
   ].join('\n');
