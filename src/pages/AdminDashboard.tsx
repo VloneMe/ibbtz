@@ -495,11 +495,11 @@ export default function AdminDashboard() {
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 max-w-[16rem] break-words">
                       <a href={`mailto:${r.email}`} className="text-navy hover:underline block">{r.email}</a>
                       <a href={`tel:${r.phone}`} className="text-ink-muted hover:underline">{r.phone}</a>
                     </td>
-                    <td className="px-4 py-3 text-ink">{r.organisation}</td>
+                    <td className="px-4 py-3 text-ink max-w-[12rem]">{r.organisation}</td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span className={`px-2 py-1 rounded text-xs font-semibold ${r.registration_type === 'Corporate Table' ? 'bg-gold/20 text-navy' : 'bg-sand text-ink'}`}>
                         {r.registration_type}
@@ -526,7 +526,7 @@ export default function AdminDashboard() {
                       </div>
                       </>)}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="px-4 py-3 min-w-[14rem] w-[17rem]">
                       <PaymentStatus row={r} />
                       {invitationActive(r) ? <RsvpField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} /> : null}
                       {needsTable(r) && <TableField row={r} onSaved={updateRow} onAuthLost={() => setSignedIn(false)} />}
