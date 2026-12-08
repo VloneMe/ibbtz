@@ -57,6 +57,7 @@ export interface GalaRegistration {
   youth_status: 'pending' | 'approved' | 'declined' | null;
   youth_decided_at: string | null;
   id_file: string | null;
+  nida_file: string | null;
   created_at: string;
 }
 
@@ -156,7 +157,7 @@ export const adminApi = {
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/youth/approve`, { method: 'POST' }, true),
   declineYouth: (id: number) =>
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/youth/decline`, { method: 'POST', body: JSON.stringify({ notify: true }) }, true),
-  idDocumentUrl: (id: number) => `${API_BASE}/admin/registrations/${id}/id-document?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
+  idDocumentUrl: (id: number, doc: 'university' | 'nida' = 'university') => `${API_BASE}/admin/registrations/${id}/id-document?doc=${doc}&token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   setRsvp: (id: number, response: 'attending' | 'declined' | null) =>
     request<{ success: true; data: GalaRegistration }>(`/admin/registrations/${id}/rsvp`, { method: 'POST', body: JSON.stringify({ response }) }, true),
   addGuest: (data: GuestInput & { attending?: boolean }) =>

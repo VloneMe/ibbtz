@@ -548,11 +548,17 @@ export default function AdminDashboard() {
                         ) : isYouth(r) ? (
                           <span className="flex flex-wrap gap-1">
                             {r.id_file && (
-                              <a href={adminApi.idDocumentUrl(r.id)} target="_blank" rel="noreferrer"
+                              <a href={adminApi.idDocumentUrl(r.id, 'university')} target="_blank" rel="noreferrer"
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone text-xs font-semibold text-navy hover:bg-sand">
-                                <IdCard className="h-3.5 w-3.5" />View ID
+                                <IdCard className="h-3.5 w-3.5" />University ID
                               </a>
                             )}
+                            {r.nida_file ? (
+                              <a href={adminApi.idDocumentUrl(r.id, 'nida')} target="_blank" rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-stone text-xs font-semibold text-navy hover:bg-sand">
+                                <IdCard className="h-3.5 w-3.5" />NIDA
+                              </a>
+                            ) : <span className="inline-flex items-center px-1 py-1 text-[11px] text-ink-muted" title="Applied before NIDA was required">No NIDA</span>}
                             {r.youth_status !== 'approved' && (
                               <button onClick={() => { setPendingPay({ id: r.id, action: 'approve' }); setNotice(null); }} disabled={busyPay !== null}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded bg-green-700 text-white text-xs font-semibold hover:bg-green-600 disabled:opacity-50">

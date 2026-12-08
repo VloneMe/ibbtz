@@ -43,10 +43,14 @@ export function youthFormPage({ values = {}, errors = {}, message = '', placesLe
   <div class="f${errors.idFile ? ' bad' : ''}"><label for="idFile">University ID <i>(photo or PDF, up to 10 MB)</i></label>
     <input id="idFile" name="idFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf,.heic" required style="width:100%;padding:10px;border:1px dashed #b9a07a;background:#fffaf1;font:14px Arial,sans-serif">
     ${errors.idFile ? `<div class="err">${escapeHtml(errors.idFile)}</div>` : ''}
-    ${values.fullName && !errors.idFile ? '<div class="err" style="color:#6c604f">Please choose your ID file again.</div>' : ''}</div>
+    ${values.fullName && !errors.idFile ? '<div class="err" style="color:#6c604f">Please choose this file again.</div>' : ''}</div>
+  <div class="f${errors.nidaFile ? ' bad' : ''}"><label for="nidaFile">NIDA ID <i>(national ID card or NIDA slip, photo or PDF, up to 10 MB)</i></label>
+    <input id="nidaFile" name="nidaFile" type="file" accept="image/jpeg,image/png,image/webp,image/heic,application/pdf,.heic" required style="width:100%;padding:10px;border:1px dashed #b9a07a;background:#fffaf1;font:14px Arial,sans-serif">
+    ${errors.nidaFile ? `<div class="err">${escapeHtml(errors.nidaFile)}</div>` : ''}
+    ${values.fullName && !errors.nidaFile ? '<div class="err" style="color:#6c604f">Please choose this file again.</div>' : ''}</div>
   <div class="hp" aria-hidden="true"><label for="website">Website</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off"></div>
   <button type="submit">Submit my application</button>
-  <p class="note">${placesLeft} sponsored place${placesLeft === 1 ? '' : 's'} left. Your ID is used only to verify your application.</p>
+  <p class="note">${placesLeft} sponsored place${placesLeft === 1 ? '' : 's'} left. Your ID documents are used only to verify your application.</p>
 </form>`;
   return shell(`Youth Leaders | ${EVENT.name}`, body);
 }

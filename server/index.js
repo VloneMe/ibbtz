@@ -100,7 +100,7 @@ for (const [col, type] of [['reminder_count', 'INTEGER NOT NULL DEFAULT 0'], ['r
 if (!columns.includes('guest_source')) db.exec(`ALTER TABLE gala_registrations ADD COLUMN guest_source TEXT`);
 // Representatives: who this seat originally belonged to (name, email, phone), and when it was handed over.
 // Sponsored Youth Leaders: category 'youth', reviewed (pending / approved / declined), with an uploaded university ID.
-for (const [col, type] of [['category', 'TEXT'], ['youth_status', 'TEXT'], ['youth_decided_at', 'TEXT'], ['id_file', 'TEXT'], ['id_mime', 'TEXT']]) {
+for (const [col, type] of [['category', 'TEXT'], ['youth_status', 'TEXT'], ['youth_decided_at', 'TEXT'], ['id_file', 'TEXT'], ['id_mime', 'TEXT'], ['nida_file', 'TEXT'], ['nida_mime', 'TEXT']]) {
   if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
 }
 const ID_DIR = resolve(dirname(DB_PATH), 'youth-ids');
@@ -129,8 +129,8 @@ const youthByEmailStmt = db.prepare(`SELECT id FROM gala_registrations WHERE cat
 const youthApprovedCountStmt = db.prepare(`SELECT COUNT(*) AS n FROM gala_registrations WHERE category = 'youth' AND youth_status = 'approved'`);
 const insertYouthStmt = db.prepare(`
   INSERT INTO gala_registrations
-    (full_name, email, phone, organisation, job_title, registration_type, payment_method, amount, complimentary, category, youth_status, id_file, id_mime, ip, user_agent, ref_no)
-  VALUES (?, ?, ?, ?, ?, 'Individual', 'Sponsored (Youth Leader)', NULL, 1, 'youth', 'pending', ?, ?, ?, ?,
+    (full_name, email, phone, organisation, job_title, registration_type, payment_method, amount, complimentary, category, youth_status, id_file, id_mime, nida_file, nida_mime, ip, user_agent, ref_no)
+  VALUES (?, ?, ?, ?, ?, 'Individual', 'Sponsored (Youth Leader)', NULL, 1, 'youth', 'pending', ?, ?, ?, ?, ?, ?,
     (SELECT COALESCE(MAX(ref_no), ${FIRST_REFERENCE - 1}) + 1 FROM gala_registrations))
 `);
 const youthDecisionStmt = db.prepare(`UPDATE gala_registrations SET youth_status = ?, youth_decided_at = ?, invite_token = COALESCE(invite_token, ?),
@@ -411,7 +411,7 @@ app.delete('/api/admin/registrations/:id', requireAdmin, (req, res) => {
   const before = getStmt.get(id);
   const { changes } = deleteStmt.run(id);
   if (!changes) return res.status(404).json({ success: false, message: 'Not found' });
-  if (before?.id_file) { try { unlinkSync(resolve(ID_DIR, before.id_file)); } catch { /* already gone */ } }
+  for (const f of [before?.id_file, before?.nida_file]) { if (f) { try { unlinkSync(resolve(ID_DIR, f)); } catch { /* already gone */ } } }
   res.json({ success: true });
 });
 
@@ -636,7 +636,7 @@ app.post('/invite/:token/rsvp', rateLimit({ windowMs: 60_000, max: 20 }), (req, 
 // ---------------------------------------------------------------------------
 // Sponsored Youth Leaders: public application with university ID upload, reviewed in the dashboard.
 // ---------------------------------------------------------------------------
-const idUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: ID_MAX_BYTES, files: 1, fields: 12, fieldSize: 2000 } }).single('idFile');
+const idUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: ID_MAX_BYTES, files: 2, fields: 12, fieldSize: 2000 } }).fields([{ name: 'idFile', maxCount: 1 }, { name: 'nidaFile', maxCount: 1 }]);
 const youthPlacesLeft = () => Math.max(0, youthPlaces() - youthApprovedCountStmt.get().n);
 app.get('/youthleaders', rateLimit({ windowMs: 60_000, max: 60 }), (_req, res) => {
   noIndex(res);
@@ -659,19 +659,24 @@ app.post('/youthleaders', rateLimit({ windowMs: 10 * 60_000, max: 8 }), (req, re
     if (data.phone.replace(/\D/g, '').length < 7) errors.phone = 'A valid phone number is required';
     if (data.university.length < 2) errors.university = 'University is required';
     if (data.position.length < 2) errors.position = 'Your position in the university government is required';
-    let kind = null;
-    if (uploadErr) errors.idFile = uploadErr.code === 'LIMIT_FILE_SIZE' ? 'The file is larger than 10 MB. Please upload a smaller photo or PDF.' : 'The file could not be uploaded. Please try again.';
-    else if (!req.file) errors.idFile = 'Please upload your university ID';
-    else if (!(kind = sniffIdFile(req.file.buffer))) errors.idFile = 'Please upload a photo (JPG, PNG, WEBP, HEIC) or a PDF of your university ID';
+    // Two documents: university ID and NIDA (national ID), compared side by side when reviewing.
+    const docs = { idFile: { label: 'your university ID' }, nidaFile: { label: 'your NIDA ID' } };
+    for (const [field, doc] of Object.entries(docs)) {
+      const file = req.files?.[field]?.[0];
+      if (uploadErr) errors[field] = uploadErr.code === 'LIMIT_FILE_SIZE' ? 'A file is larger than 10 MB. Please upload smaller photos or PDFs.' : 'The files could not be uploaded. Please try again.';
+      else if (!file) errors[field] = `Please upload ${doc.label}`;
+      else if (!(doc.kind = sniffIdFile(file.buffer))) errors[field] = `Please upload a photo (JPG, PNG, WEBP, HEIC) or a PDF of ${doc.label}`;
+      doc.file = file;
+    }
     const values = { fullName: data.full_name, email: data.email, phone: data.phone, university: data.university, position: data.position };
     if (Object.keys(errors).length) {
       return res.status(400).type('html').send(youthFormPage({ values, errors, message: 'Please check the highlighted fields.', placesLeft: youthPlacesLeft() }));
     }
     if (youthByEmailStmt.get(data.email)) return res.type('html').send(youthAlreadyAppliedPage(data.email));
-    const fileName = `${randomBytes(16).toString('hex')}.${kind.ext}`;
-    writeFileSync(resolve(ID_DIR, fileName), req.file.buffer, { mode: 0o600 });
+    const save = (doc) => { const name = `${randomBytes(16).toString('hex')}.${doc.kind.ext}`; writeFileSync(resolve(ID_DIR, name), doc.file.buffer, { mode: 0o600 }); return name; };
+    const idName = save(docs.idFile), nidaName = save(docs.nidaFile);
     const result = insertYouthStmt.run(data.full_name, data.email, data.phone, data.university, data.position,
-      fileName, kind.mime, req.ip, clean(req.get('user-agent'), 300) || null);
+      idName, docs.idFile.kind.mime, nidaName, docs.nidaFile.kind.mime, req.ip, clean(req.get('user-agent'), 300) || null);
     const reg = getStmt.get(Number(result.lastInsertRowid));
     console.log(`[youth] #${reg.id} ${reg.reference} ${reg.email} applied (${data.university})`);
     res.type('html').send(youthReceivedPage(data.email));
@@ -681,13 +686,15 @@ app.post('/youthleaders', rateLimit({ windowMs: 10 * 60_000, max: 8 }), (req, re
 
 app.get('/api/admin/registrations/:id/id-document', requireAdmin, (req, res) => {
   const reg = findRegistration(req, res); if (!reg) return;
-  if (!reg.id_file) return res.status(404).json({ success: false, message: 'No ID uploaded' });
-  const path = resolve(ID_DIR, reg.id_file);
-  if (!path.startsWith(ID_DIR + '/') || !existsSync(path)) return res.status(404).json({ success: false, message: 'ID file not found' });
+  const nida = req.query.doc === 'nida';
+  const file = nida ? reg.nida_file : reg.id_file;
+  if (!file) return res.status(404).json({ success: false, message: nida ? 'No NIDA ID uploaded' : 'No university ID uploaded' });
+  const path = resolve(ID_DIR, file);
+  if (!path.startsWith(ID_DIR + '/') || !existsSync(path)) return res.status(404).json({ success: false, message: 'File not found' });
   res.set({
-    'Content-Type': reg.id_mime || 'application/octet-stream', 'Cache-Control': 'private, no-store',
+    'Content-Type': (nida ? reg.nida_mime : reg.id_mime) || 'application/octet-stream', 'Cache-Control': 'private, no-store',
     'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
-    'Content-Disposition': `inline; filename="${reg.reference}-university-id.${reg.id_file.split('.').pop()}"`,
+    'Content-Disposition': `inline; filename="${reg.reference}-${nida ? 'nida' : 'university-id'}.${file.split('.').pop()}"`,
   });
   res.send(readFileSync(path));
 });
