@@ -163,6 +163,11 @@ const RSVP_RESPONSES = ['attending', 'declined'];
 const reminderOkStmt = db.prepare(`UPDATE gala_registrations SET reminder_status = 'sent', reminder_sent_at = ?, reminder_count = reminder_count + 1 WHERE id = ?`);
 const reminderFailStmt = db.prepare(`UPDATE gala_registrations SET reminder_status = ? WHERE id = ?`);
 const needsReminder = (r) => !r.paid_at && !r.complimentary;
+// Settings shared by everyone using the dashboard (e.g. seats per table).
+db.exec(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+const getSettingStmt = db.prepare(`SELECT value FROM settings WHERE key = ?`);
+const putSettingStmt = db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+const tableSize = () => Number(getSettingStmt.get('table_size')?.value) || 8;
 const setTableStmt = db.prepare(`UPDATE gala_registrations SET table_label = ? WHERE id = ?`);
 const tableOkStmt = db.prepare(`UPDATE gala_registrations SET table_status = 'sent', table_sent_label = ?, table_sent_at = ? WHERE id = ?`);
 const tableFailStmt = db.prepare(`UPDATE gala_registrations SET table_status = ? WHERE id = ?`);
@@ -354,6 +359,7 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
   const youth = rows.filter(isYouth);
   rows = rows.filter((r) => !r.complimentary);
   const stats = {
+    tableSize: tableSize(),
     guests: guests.length,
     youth: {
       places: youthPlaces(),
@@ -472,6 +478,12 @@ app.put('/api/admin/registrations/:id/table', requireAdmin, rateLimit({ windowMs
   if (label && !needsTable(reg)) return res.status(409).json({ success: false, message: 'Only paid registrants and invited guests who have not declined get a table', data: reg });
   setTableStmt.run(label || null, reg.id);
   res.json({ success: true, data: getStmt.get(reg.id) });
+});
+app.put('/api/admin/settings/table-size', requireAdmin, rateLimit({ windowMs: 60_000, max: 30 }), (req, res) => {
+  const n = Number(req.body?.tableSize);
+  if (!Number.isInteger(n) || n < 1 || n > 30) return res.status(400).json({ success: false, message: 'Seats per table must be a whole number from 1 to 30' });
+  putSettingStmt.run('table_size', String(n));
+  res.json({ success: true, tableSize: n });
 });
 app.post('/api/admin/tables/send', requireAdmin, rateLimit({ windowMs: 60_000, max: 3 }), async (_req, res) => {
   const due = listStmt.all().filter(tableToSend);
