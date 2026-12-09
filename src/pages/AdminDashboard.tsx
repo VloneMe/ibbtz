@@ -64,20 +64,21 @@ const tableKey = (v: string | null | undefined) => normaliseTable(v || '').toLow
 const isCorporate = (r: GalaRegistration) => r.registration_type === 'Corporate Table';
 /** Seats one row takes: a corporate table booking fills a whole table. */
 const seatsFor = (r: GalaRegistration, size: number) => (isCorporate(r) ? size : 1);
-type SeatTable = { key: string; label: string; people: GalaRegistration[]; seats: number };
+type SeatTable = { key: string; label: string; people: GalaRegistration[]; seats: number; cap: number; custom: boolean };
 /** Where a table stands: tells the dashboard who's seated where and which tables are too full. */
-type Seating = { size: number; tables: SeatTable[]; byKey: Map<string, SeatTable>; over: SeatTable[]; unassigned: GalaRegistration[] };
-function buildSeating(rows: GalaRegistration[], size: number): Seating {
+type Seating = { size: number; capOf: (key: string) => number; tables: SeatTable[]; byKey: Map<string, SeatTable>; over: SeatTable[]; unassigned: GalaRegistration[] };
+function buildSeating(rows: GalaRegistration[], size: number, caps: Record<string, number>): Seating {
+  const capOf = (key: string) => caps[key] ?? size;
   const byKey = new Map<string, SeatTable>();
   for (const r of rows) {
     if (!needsTable(r) || !r.table_label) continue;
     const key = tableKey(r.table_label);
-    const t = byKey.get(key) ?? { key, label: r.table_label, people: [], seats: 0 };
-    t.people.push(r); t.seats += seatsFor(r, size); byKey.set(key, t);
+    const t = byKey.get(key) ?? { key, label: r.table_label, people: [], seats: 0, cap: capOf(key), custom: key in caps };
+    t.people.push(r); t.seats += seatsFor(r, t.cap); byKey.set(key, t);
   }
   const tables = [...byKey.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
   for (const t of tables) t.people.sort((a, b) => a.full_name.localeCompare(b.full_name));
-  return { size, tables, byKey, over: tables.filter((t) => t.seats > size), unassigned: rows.filter((r) => needsTable(r) && !r.table_label) };
+  return { size, capOf, tables, byKey, over: tables.filter((t) => t.seats > t.cap), unassigned: rows.filter((r) => needsTable(r) && !r.table_label) };
 }
 const tableToSend = (r: GalaRegistration) => needsTable(r) && !!r.table_label && r.table_sent_label !== r.table_label;
 
@@ -247,7 +248,11 @@ export default function AdminDashboard() {
       tableSent: rows.filter((r) => needsTable(r) && r.table_label && r.table_sent_label === r.table_label).length,
     };
   }, [rows]);
-  const seating = useMemo(() => buildSeating(rows, stats?.tableSize ?? 8), [rows, stats?.tableSize]);
+  const seating = useMemo(() => buildSeating(rows, stats?.tableSize ?? 8, stats?.tableCapacities ?? {}), [rows, stats?.tableSize, stats?.tableCapacities]);
+  const saveTableCapacity = async (table: string, capacity: number | null) => {
+    const res = await adminApi.setTableCapacity(table, capacity);
+    setStats((s) => (s ? { ...s, tableCapacities: res.tableCapacities } : s));
+  };
   const saveTableSize = async (n: number) => {
     const res = await adminApi.setTableSize(n);
     setStats((s) => (s ? { ...s, tableSize: res.tableSize } : s));
@@ -302,8 +307,8 @@ export default function AdminDashboard() {
           <div role="alert" className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-sm border border-red-300 bg-red-50 px-5 py-4 text-sm text-red-800">
             <AlertCircle className="h-5 w-5 shrink-0" />
             <p className="flex-1">
-              <strong>{seating.over.length === 1 ? '1 table has' : `${seating.over.length} tables have`} more than {seating.size} people:</strong>{' '}
-              {seating.over.map((t) => `Table ${t.label} (${t.seats})`).join(', ')}. Move someone to another table.
+              <strong>{seating.over.length === 1 ? '1 table has' : `${seating.over.length} tables have`} more people than seats:</strong>{' '}
+              {seating.over.map((t) => `Table ${t.label} (${t.seats} people, ${t.cap} seats)`).join(', ')}. Move someone to another table or add seats.
             </p>
             <button type="button" onClick={openSeating} className="font-semibold underline">Open seating plan</button>
           </div>
@@ -323,7 +328,7 @@ export default function AdminDashboard() {
                 <div key={label} className="rounded-sm bg-sand/60 px-4 py-3"><dt className="text-xs text-ink-muted">{label}</dt><dd className="font-display text-2xl font-semibold tabular-nums text-navy">{n}</dd></div>
               ))}
             </dl>
-            <SeatingPlan seating={seating} open={showSeating} onToggle={() => setShowSeating((v) => !v)} onSaveSize={saveTableSize}
+            <SeatingPlan seating={seating} open={showSeating} onToggle={() => setShowSeating((v) => !v)} onSaveSize={saveTableSize} onSaveCapacity={saveTableCapacity}
               onSaved={updateRow} onAuthLost={() => setSignedIn(false)} />
             {counts.noTable > 0 && (
               <p className="mt-4 text-sm text-amber-800">{counts.noTable} guest{counts.noTable === 1 ? ' has' : 's have'} no table yet and will not be emailed. <button type="button" onClick={() => { setShowTables(false); showStatus('notable'); }} className="font-semibold underline">Show them</button></p>
@@ -865,8 +870,9 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
 }
 
 /** The seating plan: every table with its people and seat count, plus who still needs a table. */
-function SeatingPlan({ seating, open, onToggle, onSaveSize, onSaved, onAuthLost }: {
+function SeatingPlan({ seating, open, onToggle, onSaveSize, onSaveCapacity, onSaved, onAuthLost }: {
   seating: Seating; open: boolean; onToggle: () => void; onSaveSize: (n: number) => Promise<void>;
+  onSaveCapacity: (table: string, capacity: number | null) => Promise<void>;
   onSaved: (r: GalaRegistration) => void; onAuthLost: () => void;
 }) {
   const [size, setSize] = useState(String(seating.size));
@@ -881,7 +887,7 @@ function SeatingPlan({ seating, open, onToggle, onSaveSize, onSaved, onAuthLost 
     catch (err) { if ((err as ApiError).status === 401) onAuthLost(); setSizeState('error'); }
   };
   const seated = seating.tables.reduce((n, t) => n + t.seats, 0);
-  const free = seating.tables.filter((t) => t.seats < seating.size);
+  const free = seating.tables.filter((t) => t.seats < t.cap);
   return (
     <section id="seating-plan" className="mt-6 scroll-mt-24 rounded-sm border border-stone">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone bg-sand/40 px-4 py-3">
@@ -893,8 +899,8 @@ function SeatingPlan({ seating, open, onToggle, onSaveSize, onSaved, onAuthLost 
           </span>
         </button>
         <label className="inline-flex items-center gap-2 text-sm text-ink">
-          People per table
-          <input type="number" min={1} max={30} value={size} aria-label="People per table"
+          Seats per table (default)
+          <input type="number" min={1} max={30} value={size} aria-label="Seats per table"
             onChange={(e) => { setSize(e.target.value); setSizeState('idle'); }}
             onBlur={() => { void saveSize(); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void saveSize(); } }}
@@ -910,7 +916,7 @@ function SeatingPlan({ seating, open, onToggle, onSaveSize, onSaved, onAuthLost 
             <div className="mb-5 rounded-sm border border-amber-300 bg-amber-50 p-4">
               <p className="text-sm font-semibold text-amber-900">Still need a table ({seating.unassigned.length})</p>
               <p className="mt-0.5 text-xs text-amber-900/80">
-                {free.length ? <>Free seats: {free.map((t) => `Table ${t.label} (${seating.size - t.seats})`).join(', ')}. </> : null}
+                {free.length ? <>Free seats: {free.map((t) => `Table ${t.label} (${t.cap - t.seats})`).join(', ')}. </> : null}
                 Type a table and press Enter.
               </p>
               <ul className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-2 xl:grid-cols-3">
@@ -928,19 +934,20 @@ function SeatingPlan({ seating, open, onToggle, onSaveSize, onSaved, onAuthLost 
           ) : (
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {seating.tables.map((t) => {
-                const over = t.seats > seating.size, full = t.seats === seating.size;
+                const over = t.seats > t.cap, full = t.seats === t.cap;
                 const tone = over ? 'border-red-400 bg-red-50' : full ? 'border-green-400 bg-green-50/60' : 'border-stone bg-white';
                 return (
                   <div key={t.key} className={`rounded-sm border-2 p-3 ${tone}`}>
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="font-display text-lg font-semibold text-navy">Table {t.label}</h3>
-                      <span className={`text-sm font-bold tabular-nums ${over ? 'text-red-700' : full ? 'text-green-700' : 'text-ink-muted'}`}>{t.seats}/{seating.size}</span>
+                      <span className={`text-sm font-bold tabular-nums ${over ? 'text-red-700' : full ? 'text-green-700' : 'text-ink-muted'}`}>{t.seats}/{t.cap}</span>
                     </div>
+                    <CapacityField table={t} defaultSize={seating.size} onSave={onSaveCapacity} onAuthLost={onAuthLost} />
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-stone/60">
-                      <div className={`h-full ${over ? 'bg-red-600' : full ? 'bg-green-600' : 'bg-gold'}`} style={{ width: `${Math.min(100, (t.seats / seating.size) * 100)}%` }} />
+                      <div className={`h-full ${over ? 'bg-red-600' : full ? 'bg-green-600' : 'bg-gold'}`} style={{ width: `${Math.min(100, (t.seats / t.cap) * 100)}%` }} />
                     </div>
                     <p className={`mt-1 text-xs font-semibold ${over ? 'text-red-700' : full ? 'text-green-700' : 'text-ink-muted'}`}>
-                      {over ? `${t.seats - seating.size} too many: move someone` : full ? 'Full' : `${seating.size - t.seats} seat${seating.size - t.seats === 1 ? '' : 's'} free`}
+                      {over ? `${t.seats - t.cap} too many: move someone` : full ? 'Full' : `${t.cap - t.seats} seat${t.cap - t.seats === 1 ? '' : 's'} free`}
                     </p>
                     <ul className="mt-2 divide-y divide-stone/70">
                       {t.people.map((r) => (
@@ -961,12 +968,50 @@ function SeatingPlan({ seating, open, onToggle, onSaveSize, onSaved, onAuthLost 
   );
 }
 
+/** Seats at one table: blank means the default for every table. */
+function CapacityField({ table, defaultSize, onSave, onAuthLost }: { table: SeatTable; defaultSize: number; onSave: (table: string, capacity: number | null) => Promise<void>; onAuthLost: () => void }) {
+  const current = table.custom ? String(table.cap) : '';
+  const [value, setValue] = useState(current);
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  useEffect(() => { setValue(current); }, [current]);
+  const save = async () => {
+    const v = value.trim();
+    if (v === current || (v === String(defaultSize) && !table.custom)) { setValue(current); return; }
+    const n = v === '' ? null : Number(v);
+    if (n !== null && (!Number.isInteger(n) || n < 1 || n > 30)) { setState('error'); return; }
+    setState('saving');
+    try { await onSave(table.label, n); setState('saved'); setTimeout(() => setState('idle'), 1500); }
+    catch (err) { if ((err as ApiError).status === 401) onAuthLost(); setState('error'); }
+  };
+  return (
+    <label className="mt-1 flex items-center gap-1.5 text-xs text-ink-muted">
+      Seats at this table
+      <input type="number" min={1} max={30} value={value} placeholder={String(defaultSize)} aria-label={`Seats at Table ${table.label}`}
+        onChange={(e) => { setValue(e.target.value); setState('idle'); }}
+        onBlur={() => { void save(); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save(); } if (e.key === 'Escape') setValue(current); }}
+        className={`w-14 rounded border bg-white px-1.5 py-0.5 text-xs font-semibold text-navy ${state === 'error' ? 'border-red-400' : 'border-stone'}`} />
+      {state === 'saving' && <Loader2 className="h-3 w-3 animate-spin" />}
+      {state === 'saved' && <Check className="h-3 w-3 text-green-700" />}
+      {state === 'error' && <span className="text-red-700">1–30</span>}
+      {state === 'idle' && (table.custom
+        ? <button type="button" onClick={() => { setValue(''); void onSave(table.label, null).catch(() => setState('error')); }} className="underline hover:text-navy" title={`Go back to the default of ${defaultSize}`}>use default</button>
+        : <span>(default)</span>)}
+    </label>
+  );
+}
+
 function PersonLabel({ r }: { r: GalaRegistration }) {
   return (
     <span className="min-w-0 flex-1">
       <span className="font-medium text-ink">{r.full_name}</span>
-      {isCorporate(r) && <span className="ml-1.5 whitespace-nowrap rounded bg-gold/20 px-1.5 py-0.5 text-[10px] font-semibold text-navy">Corporate · whole table</span>}
-      {r.rsvp_status === 'attending' && <span className="ml-1.5 text-[10px] font-semibold text-green-700">Attending</span>}
+      {r.rsvp_status === 'attending' && !isCorporate(r) && <span className="ml-1.5 text-[10px] font-semibold text-green-700">Attending</span>}
+      {isCorporate(r) && (
+        <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+          <span className="whitespace-nowrap rounded bg-gold/20 px-1.5 py-0.5 text-[10px] font-semibold text-navy">Corporate · whole table</span>
+          {r.rsvp_status === 'attending' && <span className="text-[10px] font-semibold text-green-700">Attending</span>}
+        </span>
+      )}
       {r.organisation && <span className="block truncate text-xs text-ink-muted">{r.organisation}</span>}
     </span>
   );
@@ -1009,12 +1054,13 @@ function TableField({ row, seating, compact, onSaved, onAuthLost }: { row: GalaR
   const typedKey = tableKey(value);
   const savedKey = tableKey(row.table_label);
   const target = typedKey ? seating.byKey.get(typedKey) : undefined;
-  const seatsWithMe = (target?.seats ?? 0) + (typedKey === savedKey ? 0 : seatsFor(row, seating.size));
-  const overBy = typedKey ? seatsWithMe - seating.size : 0;
+  const cap = typedKey ? seating.capOf(typedKey) : seating.size;
+  const seatsWithMe = (target?.seats ?? 0) + (typedKey === savedKey ? 0 : seatsFor(row, cap));
+  const overBy = typedKey ? seatsWithMe - cap : 0;
   const seatNote = !typedKey ? null : overBy > 0
-    ? <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700" role="status">{typedKey === savedKey ? `Table full: ${seatsWithMe}/${seating.size}` : `Table ${normaliseTable(value)} would have ${seatsWithMe}/${seating.size}`}</span>
-    : typedKey !== savedKey ? <span className="text-[11px] text-ink-muted">{seatsWithMe}/{seating.size} with this guest</span>
-    : !compact ? <span className="text-[11px] tabular-nums text-ink-muted">{seatsWithMe}/{seating.size}</span> : null;
+    ? <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700" role="status">{typedKey === savedKey ? `Table full: ${seatsWithMe}/${cap}` : `Table ${normaliseTable(value)} would have ${seatsWithMe}/${cap}`}</span>
+    : typedKey !== savedKey ? <span className="text-[11px] text-ink-muted">{seatsWithMe}/{cap} with this guest</span>
+    : !compact ? <span className="text-[11px] tabular-nums text-ink-muted">{seatsWithMe}/{cap}</span> : null;
   if (compact) {
     return (
       <span className="inline-flex flex-wrap items-center justify-end gap-1.5">

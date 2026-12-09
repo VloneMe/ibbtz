@@ -168,6 +168,8 @@ db.exec(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT N
 const getSettingStmt = db.prepare(`SELECT value FROM settings WHERE key = ?`);
 const putSettingStmt = db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
 const tableSize = () => Number(getSettingStmt.get('table_size')?.value) || 8;
+/** Seats at particular tables that differ from the general size, keyed by lower-case table label. */
+const tableCapacities = () => { try { return JSON.parse(getSettingStmt.get('table_capacities')?.value || '{}'); } catch { return {}; } };
 const setTableStmt = db.prepare(`UPDATE gala_registrations SET table_label = ? WHERE id = ?`);
 const tableOkStmt = db.prepare(`UPDATE gala_registrations SET table_status = 'sent', table_sent_label = ?, table_sent_at = ? WHERE id = ?`);
 const tableFailStmt = db.prepare(`UPDATE gala_registrations SET table_status = ? WHERE id = ?`);
@@ -360,6 +362,7 @@ app.get('/api/admin/registrations', requireAdmin, (_req, res) => {
   rows = rows.filter((r) => !r.complimentary);
   const stats = {
     tableSize: tableSize(),
+    tableCapacities: tableCapacities(),
     guests: guests.length,
     youth: {
       places: youthPlaces(),
@@ -484,6 +487,22 @@ app.put('/api/admin/settings/table-size', requireAdmin, rateLimit({ windowMs: 60
   if (!Number.isInteger(n) || n < 1 || n > 30) return res.status(400).json({ success: false, message: 'Seats per table must be a whole number from 1 to 30' });
   putSettingStmt.run('table_size', String(n));
   res.json({ success: true, tableSize: n });
+});
+app.put('/api/admin/settings/table-capacity', requireAdmin, rateLimit({ windowMs: 60_000, max: 120 }), (req, res) => {
+  const label = normaliseTable(req.body?.table);
+  if (!label) return res.status(400).json({ success: false, message: 'Which table?' });
+  const raw = req.body?.capacity;
+  const caps = tableCapacities();
+  const key = label.toLowerCase();
+  if (raw === null || raw === '' || raw === undefined) delete caps[key];
+  else {
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < 1 || n > 30) return res.status(400).json({ success: false, message: 'Seats at a table must be a whole number from 1 to 30' });
+    if (!(key in caps) && Object.keys(caps).length >= 500) return res.status(400).json({ success: false, message: 'Too many tables' });
+    caps[key] = n;
+  }
+  putSettingStmt.run('table_capacities', JSON.stringify(caps));
+  res.json({ success: true, tableCapacities: caps });
 });
 app.post('/api/admin/tables/send', requireAdmin, rateLimit({ windowMs: 60_000, max: 3 }), async (_req, res) => {
   const due = listStmt.all().filter(tableToSend);

@@ -72,6 +72,7 @@ export interface GuestInput {
 
 export interface GalaStats {
   tableSize: number;
+  tableCapacities: Record<string, number>;
   total: number;
   byRegistrationType: Record<string, number>;
   byPaymentMethod: Record<string, number>;
@@ -170,6 +171,7 @@ export const adminApi = {
   setTable: (id: number, table: string) =>
     request<{ success: true; data: GalaRegistration }>(`/admin/registrations/${id}/table`, { method: 'PUT', body: JSON.stringify({ table }) }, true),
   setTableSize: (tableSize: number) => request<{ success: true; tableSize: number }>('/admin/settings/table-size', { method: 'PUT', body: JSON.stringify({ tableSize }) }, true),
+  setTableCapacity: (table: string, capacity: number | null) => request<{ success: true; tableCapacities: Record<string, number> }>('/admin/settings/table-capacity', { method: 'PUT', body: JSON.stringify({ table, capacity }) }, true),
   sendTables: () => request<{ success: boolean; message: string; sent: number; missing: number; failed: string[] }>('/admin/tables/send', { method: 'POST' }, true),
   sendTableEmail: (id: number) =>
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/table-email`, { method: 'POST' }, true),
