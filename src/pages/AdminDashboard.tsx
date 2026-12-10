@@ -892,7 +892,6 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
   const [list, setList] = useState<TableQuestion[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
-  const [copies, setCopies] = useState('');
   const authLost = useRef(onAuthLost);
   useEffect(() => { authLost.current = onAuthLost; }, [onAuthLost]);
   const refresh = useCallback(async () => {
@@ -904,16 +903,12 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
     const t = setInterval(() => { void refresh(); }, 5000);
     return () => clearInterval(t);
   }, [refresh]);
-  useEffect(() => {
-    adminApi.qrTables().then((r) => setCopies(String(r.tables.length || 20))).catch(() => setCopies('20'));
-  }, []);
   const toggle = async (q: TableQuestion) => {
     setBusy(q.id);
     try { await adminApi.setQuestionHidden(q.id, !q.hidden); await refresh(); }
     catch (e) { if ((e as ApiError).status === 401) onAuthLost(); else setErr((e as ApiError).message); }
     finally { setBusy(null); }
   };
-  const copyCount = Math.min(200, Math.max(0, Math.floor(Number(copies) || 0)));
   const onScreen = (list || []).filter((q) => !q.hidden).slice(0, 4).map((q) => q.id);
   return (
     <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
@@ -934,16 +929,11 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
           </div>
         </div>
         <div className="rounded-sm bg-sand/60 p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-navy"><QrCode className="h-4 w-4" />Table QR codes to print</p>
-          <p className="mt-1 text-xs text-ink-muted">Every table gets the same QR code (it opens <code>ibbplus.com/ask</code>), two cards per A4 page. Filled in with the number of tables in the seating plan; add a few spares.</p>
-          <label className="mt-2 flex items-center gap-2 text-sm text-ink">
-            Cards to print
-            <input type="number" min={1} max={200} value={copies} onChange={(e) => setCopies(e.target.value)}
-              className="w-20 rounded border border-stone bg-white px-2 py-1 text-sm text-ink" />
-          </label>
-          <a href={adminApi.qrSheetUrl(copyCount)} target="_blank" rel="noreferrer"
-            className={`mt-2 inline-flex items-center gap-1.5 rounded border border-navy bg-navy px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${copyCount ? '' : 'pointer-events-none opacity-50'}`}>
-            Open {copyCount} QR card{copyCount === 1 ? '' : 's'} to print <ExternalLink className="h-3.5 w-3.5" />
+          <p className="flex items-center gap-2 text-sm font-semibold text-navy"><QrCode className="h-4 w-4" />Table QR code to print</p>
+          <p className="mt-1 text-xs text-ink-muted">One QR code for every table (it opens <code>ibbplus.com/ask</code>) on one A4 page. Print it at 100% and photocopy it for the other tables.</p>
+          <a href={adminApi.qrSheetUrl()} target="_blank" rel="noreferrer"
+            className="mt-2 inline-flex items-center gap-1.5 rounded border border-navy bg-navy px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">
+            Open the QR code to print <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
       </div>

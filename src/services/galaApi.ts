@@ -191,6 +191,6 @@ export const adminApi = {
   setQuestionHidden: (id: number, hidden: boolean) =>
     request<{ success: true }>(`/admin/questions/${id}/hidden`, { method: 'POST', body: JSON.stringify({ hidden }) }, true),
   qrTables: () => request<{ success: true; tables: string[] }>('/admin/qr-tables', {}, true),
-  qrSheetUrl: (copies: number) => `${API_BASE}/admin/qr-sheet?copies=${copies}&token=${encodeURIComponent(adminAuth.getToken() || '')}`,
+  qrSheetUrl: () => `${API_BASE}/admin/qr-sheet?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   csvUrl: () => `${API_BASE}/admin/registrations.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
 };

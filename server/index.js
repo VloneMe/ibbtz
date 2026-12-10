@@ -878,10 +878,8 @@ app.post('/api/admin/questions/:id/hidden', requireAdmin, rateLimit({ windowMs: 
   res.json({ success: true });
 });
 app.get('/api/admin/qr-tables', requireAdmin, (_req, res) => res.json({ success: true, tables: seatingTables() }));
-app.get('/api/admin/qr-sheet', requireAdmin, async (req, res) => {
-  const asked = Math.floor(Number(req.query.copies));
-  const copies = Math.min(200, Math.max(1, asked > 0 ? asked : seatingTables().length || 20));
-  noStore(res).type('html').send(await qrSheetPage(copies));
+app.get('/api/admin/qr-sheet', requireAdmin, async (_req, res) => {
+  noStore(res).type('html').send(await qrSheetPage());
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ success: false, message: 'Not found' }));

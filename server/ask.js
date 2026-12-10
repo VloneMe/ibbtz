@@ -60,7 +60,7 @@ ${body}
 export function askPage({ values = {}, errors = {}, message = '' } = {}) {
   const v = (k) => escapeHtml(values[k] || '');
   return page(`Ask a question | ${EVENT.name}`, `
-<div class="eyebrow">${EVENT.theme} · Ask the speakers</div>
+<div class="eyebrow">${EVENT.theme} · Ask the panel</div>
 <h1>Your question</h1>
 <div class="anon">Anonymous</div>
 <div class="card">
@@ -86,7 +86,7 @@ export function askPage({ values = {}, errors = {}, message = '' } = {}) {
 
 export function askThanksPage(question) {
   return page(`Question sent | ${EVENT.name}`, `
-<div class="eyebrow">${EVENT.theme} · Ask the speakers</div>
+<div class="eyebrow">${EVENT.theme} · Ask the panel</div>
 <h1>Thank you</h1>
 <div class="anon">Anonymous</div>
 <div class="card">
@@ -155,48 +155,38 @@ document.addEventListener('fullscreenchange', function () { document.getElementB
 </body></html>`;
 }
 
-/** Printable A4 sheet: `copies` identical cards (one per table), two per page, all with the same QR code. */
-export async function qrSheetPage(copies) {
-  const url = ASK_URL;
-  const svg = await QRCode.toString(url, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#17120e', light: '#ffffff' } });
-  const cards = Array.from({ length: copies }, () => {
-    return `<section class="card">
-      <div class="top"><img src="/iba-logo.png" alt=""><div><div class="e">${escapeHtml(EVENT.name)}</div><div class="th">${escapeHtml(EVENT.theme)}</div></div></div>
-      <div class="body">
-        <div class="qr">${svg}</div>
-        <div class="txt">
-          <div class="tn">Ask the speakers</div>
-          <div class="ask">Anonymous questions</div>
-          <p>Scan this code with your phone camera, type your question and send it. It will appear on the screens. Your name is not asked for or shown.</p>
-          <div class="url">${escapeHtml(url.replace(/^https?:\/\//, ''))}</div>
-        </div>
-      </div>
-    </section>`;
-  });
+/** Printable A4 page with the one QR code that every table uses (print once, photocopy for the other tables). */
+export async function qrSheetPage() {
+  const svg = await QRCode.toString(ASK_URL, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#17120e', light: '#ffffff' } });
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Table QR codes | ${EVENT.name}</title><meta name="robots" content="noindex,nofollow">
+<html lang="en"><head><meta charset="utf-8"><title>Table QR code | ${EVENT.name}</title><meta name="robots" content="noindex,nofollow">
 <style>
 @page{size:A4 portrait;margin:0}
 *{box-sizing:border-box}body{margin:0;background:#ddd;font-family:Arial,sans-serif;color:#17120e}
 .bar{position:sticky;top:0;background:#17120e;color:#f0d9a5;padding:12px 20px;display:flex;gap:16px;align-items:center;font-size:14px;z-index:2}
 .bar button{background:#f0d9a5;color:#17120e;border:0;padding:9px 18px;font-weight:bold;cursor:pointer}
-.sheet{width:210mm;margin:12px auto;background:#fff}
-.card{height:148.5mm;padding:14mm 16mm;border-bottom:1px dashed #bbb;display:flex;flex-direction:column;page-break-inside:avoid;break-inside:avoid}
-.card:nth-child(2n){border-bottom:0}
-.top{display:flex;align-items:center;gap:5mm;border-bottom:.6mm solid #c8a66a;padding-bottom:4mm}
-.top img{height:16mm;background:#080807;padding:1mm}
-.e{font-size:9pt;letter-spacing:.3em;text-transform:uppercase;color:#8b6838}
-.th{font:18pt Georgia,serif;letter-spacing:.1em;text-transform:uppercase;margin-top:1mm}
-.body{flex:1;display:flex;align-items:center;gap:10mm}
-.qr{width:82mm;height:82mm;flex:none}.qr svg{width:100%;height:100%;display:block}
-.tn{font:bold 30pt Georgia,serif;line-height:1.1}
-.ask{font-size:13pt;font-weight:bold;letter-spacing:.25em;text-transform:uppercase;color:#8b6838;margin:5mm 0 4mm}
-.txt p{font-size:12pt;line-height:1.5;margin:0 0 5mm}
-.url{font-size:10pt;color:#5c5144;word-break:break-all}
-.pb{page-break-after:always;break-after:page}
+.sheet{width:210mm;height:297mm;margin:12px auto;background:#fff;padding:18mm 20mm;display:flex;flex-direction:column;align-items:center;text-align:center;overflow:hidden}
+.top{display:flex;align-items:center;gap:6mm;width:100%;border-bottom:.8mm solid #c8a66a;padding-bottom:6mm}
+.top img{height:22mm;background:#080807;padding:1.5mm}
+.top div{text-align:left}.e{font-size:11pt;letter-spacing:.3em;text-transform:uppercase;color:#8b6838}
+.th{font:24pt Georgia,serif;letter-spacing:.1em;text-transform:uppercase;margin-top:1.5mm}
+h1{font:bold 44pt Georgia,serif;margin:14mm 0 3mm}
+.ask{font-size:15pt;font-weight:bold;letter-spacing:.3em;text-transform:uppercase;color:#8b6838}
+.qr{width:130mm;height:130mm;margin:10mm 0 8mm}.qr svg{width:100%;height:100%;display:block}
+p{font-size:16pt;line-height:1.5;margin:0 0 5mm;max-width:150mm}
+.url{font-size:14pt;color:#5c5144}
+.m{margin-top:auto;font:italic 12pt Georgia,serif;color:#8b6838}
 @media print{body{background:#fff}.bar{display:none}.sheet{margin:0}}
 </style></head><body>
-<div class="bar"><button onclick="print()">Print</button><span>${copies} card${copies === 1 ? '' : 's'} (the same QR code on each) · two per A4 page · cut along the dashed line</span></div>
-${cards.reduce((acc, c, i) => { if (i % 2 === 0) acc.push([]); acc[acc.length - 1].push(c); return acc; }, []).map((pair) => `<div class="sheet pb">${pair.join('')}</div>`).join('\n')}
+<div class="bar"><button onclick="print()">Print</button><span>One A4 page · print at 100% (actual size) and photocopy it for the other tables</span></div>
+<div class="sheet">
+  <div class="top"><img src="/iba-logo.png" alt=""><div><div class="e">${escapeHtml(EVENT.name)}</div><div class="th">${escapeHtml(EVENT.theme)}</div></div></div>
+  <h1>Ask the panel</h1>
+  <div class="ask">Anonymous questions</div>
+  <div class="qr">${svg}</div>
+  <p>Scan this code with your phone camera, type your question and send it. It will appear on the screens.</p>
+  <div class="url">${escapeHtml(ASK_URL.replace(/^https?:\/\//, ''))}</div>
+  <div class="m">${escapeHtml(EVENT.motto)}</div>
+</div>
 </body></html>`;
 }
