@@ -32,7 +32,7 @@ export default defineConfig({
       '/invite/': { target: 'http://localhost:5091', changeOrigin: true },
       '/rsvp/': { target: 'http://localhost:5091', changeOrigin: true },
       '/youthleaders': { target: 'http://localhost:5091', changeOrigin: true },
-      '/ask/': { target: 'http://localhost:5091', changeOrigin: true },
+      '^/ask(/|$)': { target: 'http://localhost:5091', changeOrigin: true },
       '/screen': { target: 'http://localhost:5091', changeOrigin: true },
       // Proxy API requests to local backend
       '/api': {

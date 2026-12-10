@@ -892,7 +892,7 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
   const [list, setList] = useState<TableQuestion[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
-  const [tables, setTables] = useState('');
+  const [copies, setCopies] = useState('');
   const authLost = useRef(onAuthLost);
   useEffect(() => { authLost.current = onAuthLost; }, [onAuthLost]);
   const refresh = useCallback(async () => {
@@ -905,7 +905,7 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
     return () => clearInterval(t);
   }, [refresh]);
   useEffect(() => {
-    adminApi.qrTables().then((r) => setTables(r.tables.join(', '))).catch(() => {});
+    adminApi.qrTables().then((r) => setCopies(String(r.tables.length || 20))).catch(() => setCopies('20'));
   }, []);
   const toggle = async (q: TableQuestion) => {
     setBusy(q.id);
@@ -913,14 +913,14 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
     catch (e) { if ((e as ApiError).status === 401) onAuthLost(); else setErr((e as ApiError).message); }
     finally { setBusy(null); }
   };
-  const tableList = tables.split(',').map((t) => t.trim()).filter(Boolean);
+  const copyCount = Math.min(200, Math.max(0, Math.floor(Number(copies) || 0)));
   const onScreen = (list || []).filter((q) => !q.hidden).slice(0, 4).map((q) => q.id);
   return (
     <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-semibold text-navy">Questions from the tables</h2>
-          <p className="mt-1 text-sm text-ink-muted">Guests scan the QR code on their table and type a question. It goes straight to the venue screens; the newest is shown large with the three before it underneath. Click <strong>Hide</strong> to take a question off the screen.</p>
+          <p className="mt-1 text-sm text-ink-muted">Guests scan the QR code on their table and type a question. Questions are anonymous: no name, organisation or table is asked for or stored. They go straight to the venue screens; the newest is shown large with the three before it underneath. Click <strong>Hide</strong> to take a question off the screen.</p>
         </div>
         <button type="button" onClick={onClose} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
       </div>
@@ -935,12 +935,15 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
         </div>
         <div className="rounded-sm bg-sand/60 p-4">
           <p className="flex items-center gap-2 text-sm font-semibold text-navy"><QrCode className="h-4 w-4" />Table QR codes to print</p>
-          <p className="mt-1 text-xs text-ink-muted">One card per table, two per A4 page. Filled in from the seating plan; add or remove tables (comma separated) before printing.</p>
-          <textarea value={tables} onChange={(e) => setTables(e.target.value)} rows={2} aria-label="Tables to print"
-            className="mt-2 w-full rounded border border-stone bg-white px-2 py-1.5 text-sm text-ink" />
-          <a href={adminApi.qrSheetUrl(tableList)} target="_blank" rel="noreferrer"
-            className={`mt-2 inline-flex items-center gap-1.5 rounded border border-navy bg-navy px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${tableList.length ? '' : 'pointer-events-none opacity-50'}`}>
-            Open {tableList.length} QR card{tableList.length === 1 ? '' : 's'} to print <ExternalLink className="h-3.5 w-3.5" />
+          <p className="mt-1 text-xs text-ink-muted">Every table gets the same QR code (it opens <code>ibbplus.com/ask</code>), two cards per A4 page. Filled in with the number of tables in the seating plan; add a few spares.</p>
+          <label className="mt-2 flex items-center gap-2 text-sm text-ink">
+            Cards to print
+            <input type="number" min={1} max={200} value={copies} onChange={(e) => setCopies(e.target.value)}
+              className="w-20 rounded border border-stone bg-white px-2 py-1 text-sm text-ink" />
+          </label>
+          <a href={adminApi.qrSheetUrl(copyCount)} target="_blank" rel="noreferrer"
+            className={`mt-2 inline-flex items-center gap-1.5 rounded border border-navy bg-navy px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${copyCount ? '' : 'pointer-events-none opacity-50'}`}>
+            Open {copyCount} QR card{copyCount === 1 ? '' : 's'} to print <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
       </div>
@@ -953,12 +956,11 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
               <li key={q.id} className={`flex items-start gap-3 px-4 py-3 ${q.hidden ? 'bg-sand/50 opacity-60' : ''}`}>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold uppercase tracking-wider text-gold">
-                    Table {q.table_label} · {new Date(q.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {new Date(q.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     {onScreen.includes(q.id) && <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 normal-case tracking-normal text-green-800">On screen</span>}
                     {!!q.hidden && <span className="ml-2 rounded bg-stone px-1.5 py-0.5 normal-case tracking-normal text-ink">Hidden</span>}
                   </p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{q.question}</p>
-                  {(q.name || q.organisation) && <p className="mt-0.5 text-xs text-ink-muted">{[q.name, q.organisation].filter(Boolean).join(', ')}</p>}
                 </div>
                 <button type="button" onClick={() => toggle(q)} disabled={busy === q.id}
                   className="inline-flex shrink-0 items-center gap-1 rounded border border-stone px-2 py-1 text-xs font-semibold text-navy hover:bg-sand disabled:opacity-50">

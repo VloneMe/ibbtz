@@ -63,7 +63,7 @@ export interface GalaRegistration {
 }
 
 export interface TableQuestion {
-  id: number; table_label: string; question: string; name: string | null; organisation: string | null; hidden: number; created_at: string;
+  id: number; question: string; hidden: number; created_at: string;
 }
 
 export interface TableJob {
@@ -191,6 +191,6 @@ export const adminApi = {
   setQuestionHidden: (id: number, hidden: boolean) =>
     request<{ success: true }>(`/admin/questions/${id}/hidden`, { method: 'POST', body: JSON.stringify({ hidden }) }, true),
   qrTables: () => request<{ success: true; tables: string[] }>('/admin/qr-tables', {}, true),
-  qrSheetUrl: (tables: string[]) => `${API_BASE}/admin/qr-sheet?tables=${encodeURIComponent(tables.join(','))}&token=${encodeURIComponent(adminAuth.getToken() || '')}`,
+  qrSheetUrl: (copies: number) => `${API_BASE}/admin/qr-sheet?copies=${copies}&token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   csvUrl: () => `${API_BASE}/admin/registrations.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
 };
