@@ -10,6 +10,7 @@ import { sendConfirmationEmail } from './email.js';
 import { sendReminderEmail, buildReminderEmail } from './reminder.js';
 import { sendTableEmail, buildTableEmail, normaliseTable, needsTable } from './tableEmail.js';
 import { youthPlaces, ID_MAX_BYTES, sniffIdFile, youthFormPage, youthReceivedPage, youthAlreadyAppliedPage, youthFullPage, sendYouthReceivedEmail, sendYouthDeclinedEmail } from './youth.js';
+import { askPage, askThanksPage, screenPage, qrSheetPage, validateQuestion } from './ask.js';
 import { guestFormPage, guestLinkInactivePage, guestAlreadyListedPage } from './guestForm.js';
 import { sendInvitationEmail, buildInvitationPage, inactiveInvitationPage, qrPng, newInviteToken, isInviteToken } from './invitation.js';
 
@@ -318,7 +319,7 @@ const app = express();
 app.set('trust proxy', 'loopback');
 app.disable('x-powered-by');
 app.use(express.json({ limit: '32kb' }));
-app.use(['/invite', '/rsvp'], express.urlencoded({ extended: false, limit: '4kb' }));
+app.use(['/invite', '/rsvp', '/ask'], express.urlencoded({ extended: false, limit: '8kb' }));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'ibbplus-api' }));
 
@@ -834,6 +835,53 @@ app.post('/api/admin/registrations/:id/email', requireAdmin, rateLimit({ windowM
   const row = getStmt.get(id);
   if (!r.ok) return res.status(502).json({ success: false, message: `Email not sent: ${r.error}`, data: row });
   res.json({ success: true, message: `Email sent to ${reg.email}`, data: row });
+});
+
+// ---------------------------------------------------------------------------
+// Questions from the tables (QR code on each table -> /ask/<table> -> venue screens at /screen)
+// ---------------------------------------------------------------------------
+db.exec(`CREATE TABLE IF NOT EXISTS questions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, table_label TEXT NOT NULL, question TEXT NOT NULL, name TEXT, organisation TEXT,
+  hidden INTEGER NOT NULL DEFAULT 0, ip TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`);
+const addQuestionStmt = db.prepare(`INSERT INTO questions (table_label, question, name, organisation, ip) VALUES (?, ?, ?, ?, ?)`);
+const visibleQuestionsStmt = db.prepare(`SELECT id, table_label AS "table", question, name, organisation, created_at FROM questions WHERE hidden = 0 ORDER BY id DESC LIMIT 20`);
+const allQuestionsStmt = db.prepare(`SELECT * FROM questions ORDER BY id DESC`);
+const hideQuestionStmt = db.prepare(`UPDATE questions SET hidden = ? WHERE id = ?`);
+const noStore = (res) => res.set('Cache-Control', 'no-store');
+/** Tables in the seating plan, in natural order (1, 2, 10, MCL…). */
+const seatingTables = () => [...new Set(listStmt.all().filter((r) => needsTable(r) && r.table_label).map((r) => r.table_label))]
+  .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+
+app.get('/ask/:table', rateLimit({ windowMs: 60_000, max: 120 }), (req, res) => {
+  const table = normaliseTable(req.params.table);
+  if (!table) return res.status(404).send('Not found');
+  noStore(res).type('html').send(askPage(table));
+});
+app.post('/ask/:table', rateLimit({ windowMs: 60_000, max: 40 }), (req, res) => {
+  const table = normaliseTable(req.params.table);
+  if (!table) return res.status(404).send('Not found');
+  noStore(res).type('html');
+  if (req.body?.website) return res.send(askThanksPage(table, String(req.body.question || ''))); // bot trap
+  const { values, errors } = validateQuestion(req.body);
+  if (Object.keys(errors).length) return res.status(422).send(askPage(table, { values, errors }));
+  addQuestionStmt.run(table, values.question, values.name || null, values.organisation || null, req.ip);
+  console.log(`[ask] table ${table}: ${values.question.slice(0, 80)}`);
+  res.send(askThanksPage(table, values.question));
+});
+app.get('/screen', (_req, res) => noStore(res).type('html').send(screenPage()));
+app.get('/api/questions', rateLimit({ windowMs: 60_000, max: 120 }), (_req, res) => noStore(res).json({ success: true, data: visibleQuestionsStmt.all() }));
+app.get('/api/admin/questions', requireAdmin, (_req, res) => noStore(res).json({ success: true, data: allQuestionsStmt.all() }));
+app.post('/api/admin/questions/:id/hidden', requireAdmin, rateLimit({ windowMs: 60_000, max: 300 }), (req, res) => {
+  const id = Number(req.params.id);
+  const r = hideQuestionStmt.run(req.body?.hidden ? 1 : 0, id);
+  if (!r.changes) return res.status(404).json({ success: false, message: 'Question not found' });
+  res.json({ success: true });
+});
+app.get('/api/admin/qr-tables', requireAdmin, (_req, res) => res.json({ success: true, tables: seatingTables() }));
+app.get('/api/admin/qr-sheet', requireAdmin, async (req, res) => {
+  const asked = String(req.query.tables || '').split(',').map(normaliseTable).filter(Boolean);
+  const tables = [...new Set(asked.length ? asked : seatingTables())].slice(0, 200);
+  noStore(res).type('html').send(await qrSheetPage(tables));
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ success: false, message: 'Not found' }));

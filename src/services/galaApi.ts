@@ -62,6 +62,10 @@ export interface GalaRegistration {
   created_at: string;
 }
 
+export interface TableQuestion {
+  id: number; table_label: string; question: string; name: string | null; organisation: string | null; hidden: number; created_at: string;
+}
+
 export interface TableJob {
   success: boolean; running: boolean; total: number; sent: number; failed: string[]; stoppedForQuota: boolean; message: string;
 }
@@ -183,5 +187,10 @@ export const adminApi = {
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/table-email`, { method: 'POST' }, true),
   tablePreviewUrl: () => `${API_BASE}/admin/tables/preview?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   guestLink: () => request<{ success: true; url: string | null }>('/admin/guest-link', {}, true),
+  questions: () => request<{ success: true; data: TableQuestion[] }>('/admin/questions', {}, true),
+  setQuestionHidden: (id: number, hidden: boolean) =>
+    request<{ success: true }>(`/admin/questions/${id}/hidden`, { method: 'POST', body: JSON.stringify({ hidden }) }, true),
+  qrTables: () => request<{ success: true; tables: string[] }>('/admin/qr-tables', {}, true),
+  qrSheetUrl: (tables: string[]) => `${API_BASE}/admin/qr-sheet?tables=${encodeURIComponent(tables.join(','))}&token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   csvUrl: () => `${API_BASE}/admin/registrations.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
 };

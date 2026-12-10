@@ -1,11 +1,11 @@
-import { Fragment, useCallback, useEffect, useMemo, useState, type ElementType, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ElementType, type FormEvent } from 'react';
 import { motion } from 'framer-motion';
 import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog, GraduationCap, IdCard, XCircle } from 'lucide-react';
-import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput } from '@/services/galaApi';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog, GraduationCap, IdCard, XCircle, MessageSquareText, QrCode, Monitor, Eye, EyeOff } from 'lucide-react';
+import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput, type TableQuestion } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -149,6 +149,7 @@ export default function AdminDashboard() {
   const [showTables, setShowTables] = useState(false);
   const [sendingTables, setSendingTables] = useState(false);
   const [showSeating, setShowSeating] = useState(true);
+  const [showQuestions, setShowQuestions] = useState(false);
   const updateRow = (row: GalaRegistration) => setRows((prev) => prev.map((x) => (x.id === row.id ? row : x)));
   const sendTables = async () => {
     setSendingTables(true); setError(null); setNotice(null);
@@ -296,6 +297,9 @@ export default function AdminDashboard() {
             <p className="text-ink-muted text-sm">Impact Business Awards sign-ups submitted on ibbplus.com</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => setShowQuestions((v) => !v)} className="btn-outline">
+              <MessageSquareText className="h-4 w-4 mr-2" />Questions
+            </Button>
             <Button variant="outline" onClick={() => { setShowTables((v) => !v); setShowReminder(false); setShowGuestForm(false); setNotice(null); }} className="btn-outline">
               <Armchair className="h-4 w-4 mr-2" />Table numbers
             </Button>
@@ -314,6 +318,8 @@ export default function AdminDashboard() {
             <Button variant="outline" onClick={signOut} className="btn-outline"><LogOut className="h-4 w-4 mr-2" />Sign out</Button>
           </div>
         </motion.div>
+
+        {showQuestions && <QuestionsPanel onClose={() => setShowQuestions(false)} onAuthLost={() => setSignedIn(false)} />}
 
         {seating.over.length > 0 && (
           <div role="alert" className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-sm border border-red-300 bg-red-50 px-5 py-4 text-sm text-red-800">
@@ -878,6 +884,93 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
         <Button type="button" variant="outline" onClick={onCancel} className="btn-outline">Cancel</Button>
       </div>
     </motion.form>
+  );
+}
+
+/** Questions sent from the table QR codes: hide/show them on the venue screen, open the screen, print the QR codes. */
+function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLost: () => void }) {
+  const [list, setList] = useState<TableQuestion[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [tables, setTables] = useState('');
+  const authLost = useRef(onAuthLost);
+  useEffect(() => { authLost.current = onAuthLost; }, [onAuthLost]);
+  const refresh = useCallback(async () => {
+    try { const res = await adminApi.questions(); setList(res.data); setErr(null); }
+    catch (e) { if ((e as ApiError).status === 401) authLost.current(); else setErr((e as ApiError).message); }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => { void refresh(); }, 5000);
+    return () => clearInterval(t);
+  }, [refresh]);
+  useEffect(() => {
+    adminApi.qrTables().then((r) => setTables(r.tables.join(', '))).catch(() => {});
+  }, []);
+  const toggle = async (q: TableQuestion) => {
+    setBusy(q.id);
+    try { await adminApi.setQuestionHidden(q.id, !q.hidden); await refresh(); }
+    catch (e) { if ((e as ApiError).status === 401) onAuthLost(); else setErr((e as ApiError).message); }
+    finally { setBusy(null); }
+  };
+  const tableList = tables.split(',').map((t) => t.trim()).filter(Boolean);
+  const onScreen = (list || []).filter((q) => !q.hidden).slice(0, 4).map((q) => q.id);
+  return (
+    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="font-display text-xl font-semibold text-navy">Questions from the tables</h2>
+          <p className="mt-1 text-sm text-ink-muted">Guests scan the QR code on their table and type a question. It goes straight to the venue screens; the newest is shown large with the three before it underneath. Click <strong>Hide</strong> to take a question off the screen.</p>
+        </div>
+        <button type="button" onClick={onClose} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
+      </div>
+      <div className="mt-5 grid gap-4 lg:grid-cols-2">
+        <div className="rounded-sm bg-sand/60 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-navy"><Monitor className="h-4 w-4" />Venue screen</p>
+          <p className="mt-1 text-xs text-ink-muted">Open this on the computer connected to the screens and press <strong>F</strong> for full screen. It updates by itself every few seconds.</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <a href="/screen" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-navy bg-navy px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">Open screen <ExternalLink className="h-3.5 w-3.5" /></a>
+            <code className="text-xs text-ink">ibbplus.com/screen</code>
+          </div>
+        </div>
+        <div className="rounded-sm bg-sand/60 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold text-navy"><QrCode className="h-4 w-4" />Table QR codes to print</p>
+          <p className="mt-1 text-xs text-ink-muted">One card per table, two per A4 page. Filled in from the seating plan; add or remove tables (comma separated) before printing.</p>
+          <textarea value={tables} onChange={(e) => setTables(e.target.value)} rows={2} aria-label="Tables to print"
+            className="mt-2 w-full rounded border border-stone bg-white px-2 py-1.5 text-sm text-ink" />
+          <a href={adminApi.qrSheetUrl(tableList)} target="_blank" rel="noreferrer"
+            className={`mt-2 inline-flex items-center gap-1.5 rounded border border-navy bg-navy px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90 ${tableList.length ? '' : 'pointer-events-none opacity-50'}`}>
+            Open {tableList.length} QR card{tableList.length === 1 ? '' : 's'} to print <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      </div>
+      {err && <p className="mt-4 text-sm text-red-700">{err}</p>}
+      <div className="mt-5">
+        <p className="text-sm font-semibold text-navy">{list ? `${list.length} question${list.length === 1 ? '' : 's'} so far` : 'Loading…'}</p>
+        {list && list.length > 0 && (
+          <ul className="mt-2 max-h-[28rem] divide-y divide-stone overflow-y-auto rounded-sm border border-stone">
+            {list.map((q) => (
+              <li key={q.id} className={`flex items-start gap-3 px-4 py-3 ${q.hidden ? 'bg-sand/50 opacity-60' : ''}`}>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gold">
+                    Table {q.table_label} · {new Date(q.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {onScreen.includes(q.id) && <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 normal-case tracking-normal text-green-800">On screen</span>}
+                    {!!q.hidden && <span className="ml-2 rounded bg-stone px-1.5 py-0.5 normal-case tracking-normal text-ink">Hidden</span>}
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{q.question}</p>
+                  {(q.name || q.organisation) && <p className="mt-0.5 text-xs text-ink-muted">{[q.name, q.organisation].filter(Boolean).join(', ')}</p>}
+                </div>
+                <button type="button" onClick={() => toggle(q)} disabled={busy === q.id}
+                  className="inline-flex shrink-0 items-center gap-1 rounded border border-stone px-2 py-1 text-xs font-semibold text-navy hover:bg-sand disabled:opacity-50">
+                  {busy === q.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : q.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  {q.hidden ? 'Show' : 'Hide'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </motion.div>
   );
 }
 
