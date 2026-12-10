@@ -91,7 +91,7 @@ const GUEST_PAYMENT_METHOD = 'Invited guest';
 // Where a guest came from: 'admin' (added in the dashboard) or 'link' (signed up through the guest link).
 // Payment reminders: how many were sent, when the last one went, and its outcome.
 // Seating: the table typed in the dashboard, and which table (if any) was last emailed to the guest.
-for (const [col, type] of [['table_label', 'TEXT'], ['table_sent_label', 'TEXT'], ['table_sent_at', 'TEXT'], ['table_status', 'TEXT']]) {
+for (const [col, type] of [['table_label', 'TEXT'], ['table_sent_label', 'TEXT'], ['table_sent_at', 'TEXT'], ['table_status', 'TEXT'], ['table_final_at', 'TEXT']]) {
   if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
 }
 for (const [col, type] of [['reminder_count', 'INTEGER NOT NULL DEFAULT 0'], ['reminder_sent_at', 'TEXT'], ['reminder_status', 'TEXT']]) {
@@ -171,7 +171,7 @@ const tableSize = () => Number(getSettingStmt.get('table_size')?.value) || 8;
 /** Seats at particular tables that differ from the general size, keyed by lower-case table label. */
 const tableCapacities = () => { try { return JSON.parse(getSettingStmt.get('table_capacities')?.value || '{}'); } catch { return {}; } };
 const setTableStmt = db.prepare(`UPDATE gala_registrations SET table_label = ? WHERE id = ?`);
-const tableOkStmt = db.prepare(`UPDATE gala_registrations SET table_status = 'sent', table_sent_label = ?, table_sent_at = ? WHERE id = ?`);
+const tableOkStmt = db.prepare(`UPDATE gala_registrations SET table_status = 'sent', table_sent_label = ?1, table_sent_at = ?2, table_final_at = ?2 WHERE id = ?3`);
 const tableFailStmt = db.prepare(`UPDATE gala_registrations SET table_status = ? WHERE id = ?`);
 /** Emails a guest their table and records which table was sent. */
 async function sendTableAndRecord(reg) {
@@ -182,7 +182,8 @@ async function sendTableAndRecord(reg) {
   return r;
 }
 /** Has a table, and that exact table has not been emailed yet (new, or changed since the last email). */
-const tableToSend = (r) => needsTable(r) && r.table_label && r.table_sent_label !== r.table_label;
+// table_final_at marks who has had the final "see you this Friday" email; everyone with a table gets it once.
+const tableToSend = (r) => needsTable(r) && r.table_label && (r.table_sent_label !== r.table_label || !r.table_final_at);
 /** Sends a payment reminder and records the outcome. */
 async function sendReminderAndRecord(reg) {
   const r = await sendReminderEmail(reg);
@@ -504,20 +505,37 @@ app.put('/api/admin/settings/table-capacity', requireAdmin, rateLimit({ windowMs
   putSettingStmt.run('table_capacities', JSON.stringify(caps));
   res.json({ success: true, tableCapacities: caps });
 });
-app.post('/api/admin/tables/send', requireAdmin, rateLimit({ windowMs: 60_000, max: 3 }), async (_req, res) => {
+// Bulk table emails run in the background (150+ emails outlast the proxy timeout); the dashboard polls the status.
+let tableJob = { running: false, total: 0, sent: 0, failed: [], stoppedForQuota: false, startedAt: null, finishedAt: null };
+const isQuotaError = (e) => /\b429\b|quota|rate limit/i.test(String(e || ''));
+function tableJobMessage() {
+  const j = tableJob, parts = [];
+  if (j.running) parts.push(`Sending table emails: ${j.sent} of ${j.total} sent so far`);
+  else parts.push(`Table email sent to ${j.sent} of ${j.total} guest${j.total === 1 ? '' : 's'}`);
+  if (j.stoppedForQuota) parts.push('Stopped because the daily email limit was reached. Press the button again once the limit resets or the plan is upgraded; only the guests not yet emailed will get it');
+  else if (j.failed.length) parts.push(`${j.failed.length} failed: ${j.failed.slice(0, 5).join('; ')}${j.failed.length > 5 ? '…' : ''}`);
+  return parts.join('. ') + '.';
+}
+app.post('/api/admin/tables/send', requireAdmin, rateLimit({ windowMs: 60_000, max: 6 }), (_req, res) => {
+  if (tableJob.running) return res.status(202).json({ success: true, ...tableJob, message: tableJobMessage() });
   const due = listStmt.all().filter(tableToSend);
-  let sent = 0; const failed = [];
-  for (const reg of due) {
-    const r = await sendTableAndRecord(reg);
-    if (r.ok) sent++; else failed.push(`${reg.reference}: ${r.error}`);
-    await new Promise((ok) => setTimeout(ok, 600));
-  }
-  const missing = listStmt.all().filter((r) => needsTable(r) && !r.table_label).length;
-  const parts = [`Table number sent to ${sent} guest${sent === 1 ? '' : 's'}`];
-  if (missing) parts.push(`${missing} still have no table and were not emailed`);
-  if (failed.length) parts.push(`${failed.length} failed: ${failed.join('; ')}`);
-  res.status(failed.length && !sent ? 502 : 200).json({ success: !failed.length, message: parts.join('. ') + '.', sent, missing, failed });
+  tableJob = { running: due.length > 0, total: due.length, sent: 0, failed: [], stoppedForQuota: false, startedAt: new Date().toISOString(), finishedAt: null };
+  if (!due.length) return res.json({ success: true, ...tableJob, message: 'Everyone with a table already has the latest table email.' });
+  (async () => {
+    try {
+      for (const reg of due) {
+        const r = await sendTableAndRecord(reg);
+        if (r.ok) tableJob.sent++;
+        else if (isQuotaError(r.error)) { tableJob.stoppedForQuota = true; tableJob.failed.push(`${reg.reference}: ${r.error}`); break; }
+        else tableJob.failed.push(`${reg.reference}: ${r.error}`);
+        await new Promise((ok) => setTimeout(ok, 600));
+      }
+    } catch (err) { tableJob.failed.push(String(err?.message || err)); }
+    finally { tableJob.running = false; tableJob.finishedAt = new Date().toISOString(); console.log(`[table] bulk send done: ${tableJobMessage()}`); }
+  })();
+  res.status(202).json({ success: true, ...tableJob, message: tableJobMessage() });
 });
+app.get('/api/admin/tables/send-status', requireAdmin, (_req, res) => res.json({ success: true, ...tableJob, message: tableJobMessage() }));
 app.post('/api/admin/registrations/:id/table-email', requireAdmin, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
   const reg = findRegistration(req, res); if (!reg) return;
   if (!needsTable(reg) || !reg.table_label) return res.status(409).json({ success: false, message: 'Give this guest a table first', data: reg });
@@ -578,7 +596,7 @@ app.post('/api/admin/paid-registrations', requireAdmin, rateLimit({ windowMs: 60
 // the original person is kept on record, the old invitation link stops working and the representative gets a new one.
 const updateDetailsStmt = db.prepare(`UPDATE gala_registrations SET full_name = ?, email = ?, phone = ?, organisation = ?, job_title = ? WHERE id = ?`);
 const replaceStmt = db.prepare(`UPDATE gala_registrations SET replaced_from = ?, replaced_at = ?, invite_token = COALESCE(?, invite_token),
-  invite_status = NULL, invite_sent_at = NULL, table_sent_label = NULL, table_sent_at = NULL, table_status = NULL,
+  invite_status = NULL, invite_sent_at = NULL, table_sent_label = NULL, table_sent_at = NULL, table_status = NULL, table_final_at = NULL,
   rsvp_status = CASE WHEN ? THEN 'attending' ELSE rsvp_status END, rsvp_at = CASE WHEN ? THEN ? ELSE rsvp_at END WHERE id = ?`);
 app.put('/api/admin/registrations/:id', requireAdmin, rateLimit({ windowMs: 60_000, max: 60 }), async (req, res) => {
   const reg = findRegistration(req, res); if (!reg) return;

@@ -80,7 +80,9 @@ function buildSeating(rows: GalaRegistration[], size: number, caps: Record<strin
   for (const t of tables) t.people.sort((a, b) => a.full_name.localeCompare(b.full_name));
   return { size, capOf, tables, byKey, over: tables.filter((t) => t.seats > t.cap), unassigned: rows.filter((r) => needsTable(r) && !r.table_label) };
 }
-const tableToSend = (r: GalaRegistration) => needsTable(r) && !!r.table_label && r.table_sent_label !== r.table_label;
+/** Has the final table email for their current table (same rule as the server). */
+const hasFinalTable = (r: GalaRegistration) => !!r.table_label && r.table_sent_label === r.table_label && !!r.table_final_at;
+const tableToSend = (r: GalaRegistration) => needsTable(r) && !!r.table_label && !hasFinalTable(r);
 
 /** Which status view a row belongs to. */
 function matchesStatus(r: GalaRegistration, f: 'all' | 'registered' | 'unpaid' | 'paid' | 'guests' | 'youth' | 'attending' | 'notable') {
@@ -150,7 +152,17 @@ export default function AdminDashboard() {
   const updateRow = (row: GalaRegistration) => setRows((prev) => prev.map((x) => (x.id === row.id ? row : x)));
   const sendTables = async () => {
     setSendingTables(true); setError(null); setNotice(null);
-    try { const res = await adminApi.sendTables(); setNotice(res.message); setShowTables(false); }
+    try {
+      let job = await adminApi.sendTables();
+      setNotice(job.message); setShowTables(false);
+      // The server sends in the background; follow its progress until it finishes.
+      while (job.running) {
+        await new Promise((ok) => setTimeout(ok, 4000));
+        job = await adminApi.tableSendStatus();
+        setNotice(job.message);
+      }
+      if (job.stoppedForQuota || job.failed.length) { setNotice(null); setError(job.message); }
+    }
     catch (err) { const e = err as ApiError; if (e.status === 401) setSignedIn(false); else setError(e.message); }
     finally { setSendingTables(false); await load(); }
   };
@@ -245,7 +257,7 @@ export default function AdminDashboard() {
       withTable: rows.filter((r) => needsTable(r) && r.table_label).length,
       noTable: rows.filter((r) => matchesStatus(r, 'notable')).length,
       tableReady: rows.filter(tableToSend).length,
-      tableSent: rows.filter((r) => needsTable(r) && r.table_label && r.table_sent_label === r.table_label).length,
+      tableSent: rows.filter((r) => needsTable(r) && hasFinalTable(r)).length,
     };
   }, [rows]);
   const seating = useMemo(() => buildSeating(rows, stats?.tableSize ?? 8, stats?.tableCapacities ?? {}), [rows, stats?.tableSize, stats?.tableCapacities]);
@@ -334,16 +346,16 @@ export default function AdminDashboard() {
               <p className="mt-4 text-sm text-amber-800">{counts.noTable} guest{counts.noTable === 1 ? ' has' : 's have'} no table yet and will not be emailed. <button type="button" onClick={() => { setShowTables(false); showStatus('notable'); }} className="font-semibold underline">Show them</button></p>
             )}
             <p className="mt-4 text-sm text-ink-muted">
-              The email gives their table, date, time and venue, and asks them to present their QR entry pass.{' '}
+              This is the final &ldquo;See you this Friday&rdquo; email from the Secretariat: their table number (replacing any sent before), date, venue, breakfast time and tips for the morning, with a link to their QR entry pass.{' '}
               <a href={adminApi.tablePreviewUrl()} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-navy hover:underline">Preview email <ExternalLink className="h-3.5 w-3.5" /></a>
             </p>
             <div className="mt-5 flex flex-wrap items-center gap-2">
               <Button onClick={sendTables} disabled={sendingTables || counts.tableReady === 0} className="btn-primary">
                 {sendingTables ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
-                {sendingTables ? 'Sending…' : `Email table numbers to ${counts.tableReady}`}
+                {sendingTables ? 'Sending… keep this page open' : `Send final email to ${counts.tableReady}`}
               </Button>
               <Button variant="outline" onClick={() => setShowTables(false)} className="btn-outline">Cancel</Button>
-              <span className="text-xs text-ink-muted">Only guests with a new or changed table are emailed, so nobody gets the same table twice.</span>
+              <span className="text-xs text-ink-muted">Everyone with a table gets the final email once, including anyone emailed before. After that, only guests whose table changes are emailed again.</span>
             </div>
           </motion.div>
         )}
@@ -1048,8 +1060,9 @@ function TableField({ row, seating, compact, onSaved, onAuthLost }: { row: GalaR
     finally { setSending(false); }
   };
 
-  const sentSame = !!row.table_label && row.table_sent_label === row.table_label;
+  const sentSame = hasFinalTable(row);
   const changed = !!row.table_label && !!row.table_sent_label && row.table_sent_label !== row.table_label;
+  const oldEmailOnly = !!row.table_label && row.table_sent_label === row.table_label && !row.table_final_at;
   // Seat check: what the table looks like with this guest at it.
   const typedKey = tableKey(value);
   const savedKey = tableKey(row.table_label);
@@ -1092,7 +1105,7 @@ function TableField({ row, seating, compact, onSaved, onAuthLost }: { row: GalaR
       {state === 'idle' && row.table_label && (
         sentSame ? <span className="text-[11px] font-medium text-green-700" title={row.table_sent_at ? fmtDate(row.table_sent_at) : undefined}>Emailed{row.table_sent_at ? ` · ${shortDate(row.table_sent_at)}` : ''}</span>
           : row.table_status?.startsWith('failed') ? <span className="text-[11px] font-medium text-red-700" title={row.table_status}>Email failed</span>
-          : <span className="text-[11px] text-ink-muted">{changed ? 'Changed · not emailed' : 'Not emailed'}</span>
+          : <span className="text-[11px] text-ink-muted">{changed ? 'Changed · not emailed' : oldEmailOnly ? 'Final email not sent' : 'Not emailed'}</span>
       )}
       {row.table_label && !sentSame && state === 'idle' && (
         <button type="button" onClick={email} disabled={sending} title="Email this guest their table now"

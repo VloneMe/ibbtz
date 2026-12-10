@@ -49,6 +49,7 @@ export interface GalaRegistration {
   reminder_status: string | null;
   table_label: string | null;
   table_sent_label: string | null;
+  table_final_at: string | null;
   table_sent_at: string | null;
   table_status: string | null;
   replaced_from: string | null;
@@ -59,6 +60,10 @@ export interface GalaRegistration {
   id_file: string | null;
   nida_file: string | null;
   created_at: string;
+}
+
+export interface TableJob {
+  success: boolean; running: boolean; total: number; sent: number; failed: string[]; stoppedForQuota: boolean; message: string;
 }
 
 export interface GuestInput {
@@ -172,7 +177,8 @@ export const adminApi = {
     request<{ success: true; data: GalaRegistration }>(`/admin/registrations/${id}/table`, { method: 'PUT', body: JSON.stringify({ table }) }, true),
   setTableSize: (tableSize: number) => request<{ success: true; tableSize: number }>('/admin/settings/table-size', { method: 'PUT', body: JSON.stringify({ tableSize }) }, true),
   setTableCapacity: (table: string, capacity: number | null) => request<{ success: true; tableCapacities: Record<string, number> }>('/admin/settings/table-capacity', { method: 'PUT', body: JSON.stringify({ table, capacity }) }, true),
-  sendTables: () => request<{ success: boolean; message: string; sent: number; missing: number; failed: string[] }>('/admin/tables/send', { method: 'POST' }, true),
+  sendTables: () => request<TableJob>('/admin/tables/send', { method: 'POST' }, true),
+  tableSendStatus: () => request<TableJob>('/admin/tables/send-status', {}, true),
   sendTableEmail: (id: number) =>
     request<{ success: true; message: string; data: GalaRegistration }>(`/admin/registrations/${id}/table-email`, { method: 'POST' }, true),
   tablePreviewUrl: () => `${API_BASE}/admin/tables/preview?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
