@@ -102,27 +102,33 @@ export function screenPage() {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>Questions | ${EVENT.name}</title>
 <style>
+:root{--u:min(1vh,.62vw)}
 *{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#070706;color:#f5efe4;font-family:Georgia,'Times New Roman',serif}
 body{background:radial-gradient(ellipse at 50% 0%,#30201a 0,#100d0b 45%,#070706 85%)}
 .frame{position:fixed;inset:1.6vh 1.2vw;border:1px solid rgba(200,166,106,.55);pointer-events:none}
-.wrap{height:100%;display:flex;flex-direction:column;padding:4.5vh 5vw 4vh}
-header{display:flex;align-items:center;gap:2vw;border-bottom:1px solid rgba(200,166,106,.45);padding-bottom:2.2vh}
-header img{height:9vh}
-.ttl{flex:1}.ttl .e{font:1.5vh Arial,sans-serif;letter-spacing:.5em;text-transform:uppercase;color:#f0d9a5}
-.ttl .h{font-size:4.6vh;letter-spacing:.14em;text-transform:uppercase;margin-top:.6vh}
-.scan{font:2vh/1.4 Arial,sans-serif;color:#c8bda9;text-align:right;max-width:30vw}
+.wrap{height:100%;display:flex;flex-direction:column;padding:calc(4.5*var(--u)) 5vw calc(4*var(--u))}
+header{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:calc(1.5*var(--u)) 2vw;border-bottom:1px solid rgba(200,166,106,.45);padding-bottom:calc(2.2*var(--u))}
+header img{height:calc(9*var(--u));flex:none}
+.ttl{flex:1;min-width:0}.ttl .e{font:calc(1.5*var(--u)) Arial,sans-serif;letter-spacing:.35em;text-transform:uppercase;color:#f0d9a5}
+.ttl .h{font-size:calc(4.6*var(--u));letter-spacing:.12em;text-transform:uppercase;margin-top:calc(.6*var(--u))}
+.scan{font:calc(2*var(--u))/1.4 Arial,sans-serif;color:#c8bda9;text-align:right;max-width:32vw}
 .scan b{color:#f0d9a5}
-main{flex:1;display:flex;flex-direction:column;justify-content:center;min-height:0}
-.now{padding:3vh 0}
-.meta{font:bold 2vh Arial,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#c8a66a;margin-bottom:2.4vh}
-.text{font-size:6.2vh;line-height:1.25;white-space:pre-wrap;word-wrap:break-word}
-.text.long{font-size:4.8vh}.text.xlong{font-size:3.8vh}
-.earlier{border-top:1px solid rgba(200,166,106,.3);padding-top:2.2vh;display:grid;grid-template-columns:repeat(3,1fr);gap:2.4vw}
-.earlier div{font-size:2.2vh;line-height:1.4;color:#d9cfbd;max-height:12vh;overflow:hidden}
-.earlier b{display:block;font:bold 1.4vh Arial,sans-serif;letter-spacing:.25em;text-transform:uppercase;color:#a88a55;margin-bottom:.8vh}
-.empty{font-size:5vh;color:#c8bda9;text-align:center}
-.fade{animation:in .7s ease}@keyframes in{from{opacity:0;transform:translateY(1.5vh)}to{opacity:1;transform:none}}
+main{flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:safe center}
+.now{padding:calc(2*var(--u)) 0}
+.meta{font:bold calc(2*var(--u)) Arial,sans-serif;letter-spacing:.3em;text-transform:uppercase;color:#c8a66a;margin-bottom:calc(2*var(--u))}
+.text{line-height:1.25;white-space:pre-wrap;overflow-wrap:anywhere}
+.earlier{flex:none;border-top:1px solid rgba(200,166,106,.3);padding-top:calc(2*var(--u));display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2.4vw}
+.earlier:empty{display:none}
+.earlier div{font-size:calc(2.2*var(--u));line-height:1.4;color:#d9cfbd;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.earlier b{display:block;font:bold calc(1.4*var(--u)) Arial,sans-serif;letter-spacing:.25em;text-transform:uppercase;color:#a88a55;margin-bottom:calc(.8*var(--u))}
+.empty{font-size:calc(5*var(--u));color:#c8bda9;text-align:center}
+.fade{animation:in .7s ease}@keyframes in{from{opacity:0}to{opacity:1}}
 .hint{position:fixed;right:2vw;bottom:1vh;font:11px Arial,sans-serif;color:#5d5346}
+@media (orientation:portrait){
+  :root{--u:min(1vh,1.1vw)}
+  .scan{display:none}
+  .earlier{grid-template-columns:1fr}.earlier div:nth-child(n+3){display:none}
+}
 </style></head><body>
 <div class="frame"></div>
 <div class="wrap">
@@ -141,10 +147,21 @@ function render(list) {
   if (key === last) return; last = key;
   var main = document.getElementById('main'), earlier = document.getElementById('earlier');
   if (!list.length) { main.innerHTML = '<div class="empty">Questions from the tables will appear here.</div>'; earlier.innerHTML = ''; return; }
-  var q = list[0], len = q.question.length;
-  main.innerHTML = '<div class="now fade"><div class="meta">Latest question</div><div class="text' + (len > 260 ? ' xlong' : len > 150 ? ' long' : '') + '">' + esc(q.question) + '</div></div>';
+  var q = list[0];
+  main.innerHTML = '<div class="now fade"><div class="meta">Latest question</div><div class="text" id="qtext">' + esc(q.question) + '</div></div>';
   earlier.innerHTML = list.slice(1, 4).map(function (e) { return '<div><b>Earlier</b>' + esc(e.question) + '</div>'; }).join('');
+  fit();
 }
+// Shrink the question until it fits the space between the header and the "Earlier" row, on any screen.
+function fit() {
+  var t = document.getElementById('qtext'), main = document.getElementById('main');
+  if (!t) return;
+  var u = Math.min(innerHeight / 100, innerWidth / 100 * (innerHeight > innerWidth ? 1.1 : 0.62));
+  var size = Math.max(8, u * 7);
+  t.style.fontSize = size + 'px';
+  while (main.scrollHeight > main.clientHeight + 1 && size > 8) { size *= 0.92; t.style.fontSize = size + 'px'; }
+}
+var rt; addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(fit, 150); });
 function poll() {
   fetch('/api/questions', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { render(j.data || []); }).catch(function () {}).finally(function () { setTimeout(poll, 3000); });
 }
