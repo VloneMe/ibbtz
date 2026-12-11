@@ -869,8 +869,8 @@ app.post('/ask', rateLimit({ windowMs: 60_000, max: 40 }), postQuestion);
 // Older per-table links (/ask/5) now open the same anonymous page.
 app.get('/ask/:table', askLimit, (_req, res) => res.redirect(301, '/ask'));
 app.post('/ask/:table', rateLimit({ windowMs: 60_000, max: 40 }), postQuestion);
-// /screen shows the newest question large; /screen?all lists every question on one page.
-app.get('/screen', (req, res) => noStore(res).type('html').send(req.query.all !== undefined ? allQuestionsPage() : screenPage()));
+// /screen (and /screen?all) lists every question on one page; /screen?latest shows only the newest question large.
+app.get('/screen', (req, res) => noStore(res).type('html').send(req.query.latest !== undefined ? screenPage() : allQuestionsPage()));
 app.get('/api/questions', rateLimit({ windowMs: 60_000, max: 120 }), (req, res) =>
   noStore(res).json({ success: true, data: (req.query.all ? allVisibleQuestionsStmt : visibleQuestionsStmt).all() }));
 app.get('/api/admin/questions', requireAdmin, (_req, res) => noStore(res).json({ success: true, data: allQuestionsStmt.all() }));

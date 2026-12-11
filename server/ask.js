@@ -197,7 +197,7 @@ a.back{font:12px Arial,sans-serif;color:#c8bda9}
 </style></head><body><div class="wrap">
 <header><img src="/iba-logo.png" alt="">
   <div class="ttl"><div class="e">${escapeHtml(EVENT.name)} · ${escapeHtml(EVENT.theme)}</div><div class="h">All questions</div></div>
-  <div><div class="n" id="count"></div><a class="back" href="/screen">Back to the main screen</a></div>
+  <div><div class="n" id="count"></div><a class="back" href="/screen?latest">Newest question only</a></div>
 </header>
 <section class="list" id="list"><div class="empty">Loading…</div></section>
 </div>
