@@ -10,7 +10,7 @@ import { sendConfirmationEmail } from './email.js';
 import { sendReminderEmail, buildReminderEmail } from './reminder.js';
 import { sendTableEmail, buildTableEmail, normaliseTable, needsTable } from './tableEmail.js';
 import { youthPlaces, ID_MAX_BYTES, sniffIdFile, youthFormPage, youthReceivedPage, youthAlreadyAppliedPage, youthFullPage, sendYouthReceivedEmail, sendYouthDeclinedEmail } from './youth.js';
-import { askPage, askThanksPage, screenPage, qrSheetPage, validateQuestion } from './ask.js';
+import { askPage, askThanksPage, screenPage, allQuestionsPage, qrSheetPage, validateQuestion } from './ask.js';
 import { guestFormPage, guestLinkInactivePage, guestAlreadyListedPage } from './guestForm.js';
 import { sendInvitationEmail, buildInvitationPage, inactiveInvitationPage, qrPng, newInviteToken, isInviteToken } from './invitation.js';
 
@@ -846,6 +846,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS questions (
   hidden INTEGER NOT NULL DEFAULT 0, ip TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`);
 const addQuestionStmt = db.prepare(`INSERT INTO questions (table_label, question) VALUES ('', ?)`);
 const visibleQuestionsStmt = db.prepare(`SELECT id, question, created_at FROM questions WHERE hidden = 0 ORDER BY id DESC LIMIT 20`);
+const allVisibleQuestionsStmt = db.prepare(`SELECT id, question, created_at FROM questions WHERE hidden = 0 ORDER BY id DESC LIMIT 1000`);
 const allQuestionsStmt = db.prepare(`SELECT id, question, hidden, created_at FROM questions ORDER BY id DESC`);
 const hideQuestionStmt = db.prepare(`UPDATE questions SET hidden = ? WHERE id = ?`);
 const noStore = (res) => res.set('Cache-Control', 'no-store');
@@ -868,8 +869,10 @@ app.post('/ask', rateLimit({ windowMs: 60_000, max: 40 }), postQuestion);
 // Older per-table links (/ask/5) now open the same anonymous page.
 app.get('/ask/:table', askLimit, (_req, res) => res.redirect(301, '/ask'));
 app.post('/ask/:table', rateLimit({ windowMs: 60_000, max: 40 }), postQuestion);
-app.get('/screen', (_req, res) => noStore(res).type('html').send(screenPage()));
-app.get('/api/questions', rateLimit({ windowMs: 60_000, max: 120 }), (_req, res) => noStore(res).json({ success: true, data: visibleQuestionsStmt.all() }));
+// /screen shows the newest question large; /screen?all lists every question on one page.
+app.get('/screen', (req, res) => noStore(res).type('html').send(req.query.all !== undefined ? allQuestionsPage() : screenPage()));
+app.get('/api/questions', rateLimit({ windowMs: 60_000, max: 120 }), (req, res) =>
+  noStore(res).json({ success: true, data: (req.query.all ? allVisibleQuestionsStmt : visibleQuestionsStmt).all() }));
 app.get('/api/admin/questions', requireAdmin, (_req, res) => noStore(res).json({ success: true, data: allQuestionsStmt.all() }));
 app.post('/api/admin/questions/:id/hidden', requireAdmin, rateLimit({ windowMs: 60_000, max: 300 }), (req, res) => {
   const id = Number(req.params.id);

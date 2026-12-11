@@ -172,6 +172,61 @@ document.addEventListener('fullscreenchange', function () { document.getElementB
 </body></html>`;
 }
 
+/** Every question on one page (newest first, numbered in the order asked). Refreshes by itself without losing the scroll position. */
+export function allQuestionsPage() {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>All questions | ${EVENT.name}</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#070706;color:#f5efe4;font-family:Georgia,'Times New Roman',serif}
+body{background:radial-gradient(ellipse at 50% 0%,#30201a 0,#100d0b 45%,#070706 85%) fixed;min-height:100vh}
+.wrap{max-width:1500px;margin:0 auto;padding:24px clamp(14px,4vw,48px) 40px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;border-bottom:1px solid rgba(200,166,106,.45);padding-bottom:16px;margin-bottom:20px;position:sticky;top:0;background:#0d0a09f2;z-index:2;padding-top:12px}
+header img{height:56px}
+.ttl{flex:1;min-width:200px}.e{font:11px Arial,sans-serif;letter-spacing:.35em;text-transform:uppercase;color:#f0d9a5}
+.h{font-size:clamp(22px,3vw,34px);letter-spacing:.1em;text-transform:uppercase;margin-top:4px}
+.n{font:bold 13px Arial,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:#c8a66a}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,480px),1fr));gap:16px 24px;align-items:start}
+.list .empty{grid-column:1/-1}
+.q{border:1px solid rgba(200,166,106,.35);background:rgba(255,255,255,.03);padding:16px 18px;margin:0}
+.q b{display:block;font:bold 12px Arial,sans-serif;letter-spacing:.2em;color:#c8a66a;margin-bottom:8px}
+.q p{margin:0;font-size:clamp(18px,1.6vw,24px);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.q.new{animation:hl 3s ease}@keyframes hl{from{background:rgba(200,166,106,.25)}to{background:rgba(255,255,255,.03)}}
+.empty{font-size:24px;color:#c8bda9;text-align:center;padding:60px 0}
+a.back{font:12px Arial,sans-serif;color:#c8bda9}
+</style></head><body><div class="wrap">
+<header><img src="/iba-logo.png" alt="">
+  <div class="ttl"><div class="e">${escapeHtml(EVENT.name)} · ${escapeHtml(EVENT.theme)}</div><div class="h">All questions</div></div>
+  <div><div class="n" id="count"></div><a class="back" href="/screen">Back to the main screen</a></div>
+</header>
+<section class="list" id="list"><div class="empty">Loading…</div></section>
+</div>
+<script>
+var last = '', seen = null, esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
+function time(iso) { try { return new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Dar_es_Salaam' }); } catch (e) { return ''; } }
+function render(list) {
+  var key = list.map(function (q) { return q.id; }).join(',');
+  if (key === last) return; last = key;
+  var total = list.length;
+  document.getElementById('count').textContent = total + (total === 1 ? ' question' : ' questions');
+  var el = document.getElementById('list');
+  if (!total) { el.innerHTML = '<div class="empty">No questions yet.</div>'; seen = {}; return; }
+  var y = scrollY;
+  el.innerHTML = list.map(function (q, i) {
+    var isNew = seen && !seen[q.id];
+    return '<article class="q' + (isNew ? ' new' : '') + '"><b>#' + (total - i) + ' · ' + time(q.created_at) + '</b><p>' + esc(q.question) + '</p></article>';
+  }).join('');
+  seen = {}; list.forEach(function (q) { seen[q.id] = 1; });
+  scrollTo(0, y);
+}
+function poll() {
+  fetch('/api/questions?all=1', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) { render(j.data || []); }).catch(function () {}).finally(function () { setTimeout(poll, 5000); });
+}
+poll();
+</script>
+</body></html>`;
+}
+
 /** Printable A4 page with the one QR code that every table uses (print once, photocopy for the other tables). */
 export async function qrSheetPage() {
   const svg = await QRCode.toString(ASK_URL, { type: 'svg', errorCorrectionLevel: 'M', margin: 1, color: { dark: '#17120e', light: '#ffffff' } });

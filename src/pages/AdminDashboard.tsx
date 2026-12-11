@@ -932,6 +932,7 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
           <p className="mt-1 text-xs text-ink-muted">Open this on the computer connected to the screens and press <strong>F</strong> for full screen. It updates by itself every few seconds.</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <a href="/screen" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-navy bg-navy px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">Open screen <ExternalLink className="h-3.5 w-3.5" /></a>
+            <a href="/screen?all" target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-navy px-3 py-1.5 text-sm font-semibold text-navy hover:bg-sand">All questions <ExternalLink className="h-3.5 w-3.5" /></a>
             <code className="text-xs text-ink">ibbplus.com/screen</code>
           </div>
         </div>
