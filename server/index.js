@@ -877,6 +877,13 @@ app.post('/api/admin/questions/:id/hidden', requireAdmin, rateLimit({ windowMs: 
   if (!r.changes) return res.status(404).json({ success: false, message: 'Question not found' });
   res.json({ success: true });
 });
+const deleteQuestionStmt = db.prepare(`DELETE FROM questions WHERE id = ?`);
+app.delete('/api/admin/questions/:id', requireAdmin, rateLimit({ windowMs: 60_000, max: 300 }), (req, res) => {
+  const r = deleteQuestionStmt.run(Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ success: false, message: 'Question not found' });
+  console.log(`[ask] question ${req.params.id} deleted by admin`);
+  res.json({ success: true });
+});
 app.get('/api/admin/qr-tables', requireAdmin, (_req, res) => res.json({ success: true, tables: seatingTables() }));
 app.get('/api/admin/qr-sheet', requireAdmin, async (_req, res) => {
   noStore(res).type('html').send(await qrSheetPage());

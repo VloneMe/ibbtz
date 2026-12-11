@@ -892,6 +892,7 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
   const [list, setList] = useState<TableQuestion[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
+  const [confirmDel, setConfirmDel] = useState<number | null>(null);
   const authLost = useRef(onAuthLost);
   useEffect(() => { authLost.current = onAuthLost; }, [onAuthLost]);
   const refresh = useCallback(async () => {
@@ -909,13 +910,19 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
     catch (e) { if ((e as ApiError).status === 401) onAuthLost(); else setErr((e as ApiError).message); }
     finally { setBusy(null); }
   };
+  const remove = async (q: TableQuestion) => {
+    setBusy(q.id);
+    try { await adminApi.deleteQuestion(q.id); setConfirmDel(null); await refresh(); }
+    catch (e) { if ((e as ApiError).status === 401) onAuthLost(); else setErr((e as ApiError).message); }
+    finally { setBusy(null); }
+  };
   const onScreen = (list || []).filter((q) => !q.hidden).slice(0, 4).map((q) => q.id);
   return (
     <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="font-display text-xl font-semibold text-navy">Questions from the tables</h2>
-          <p className="mt-1 text-sm text-ink-muted">Guests scan the QR code on their table and type a question. Questions are anonymous: no name, organisation or table is asked for or stored. They go straight to the venue screens; the newest is shown large with the three before it underneath. Click <strong>Hide</strong> to take a question off the screen.</p>
+          <p className="mt-1 text-sm text-ink-muted">Guests scan the QR code on their table and type a question. Questions are anonymous: no name, organisation or table is asked for or stored. They go straight to the venue screens; the newest is shown large with the three before it underneath. Click <strong>Hide</strong> to take a question off the screen (you can show it again), or <strong>Delete</strong> to remove it for good.</p>
         </div>
         <button type="button" onClick={onClose} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
       </div>
@@ -952,11 +959,30 @@ function QuestionsPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLo
                   </p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{q.question}</p>
                 </div>
-                <button type="button" onClick={() => toggle(q)} disabled={busy === q.id}
-                  className="inline-flex shrink-0 items-center gap-1 rounded border border-stone px-2 py-1 text-xs font-semibold text-navy hover:bg-sand disabled:opacity-50">
-                  {busy === q.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : q.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                  {q.hidden ? 'Show' : 'Hide'}
-                </button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {confirmDel === q.id ? (
+                    <>
+                      <span className="text-xs text-red-700">Delete for good?</span>
+                      <button type="button" onClick={() => remove(q)} disabled={busy === q.id}
+                        className="inline-flex items-center gap-1 rounded border border-red-700 bg-red-700 px-2 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+                        {busy === q.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}Delete
+                      </button>
+                      <button type="button" onClick={() => setConfirmDel(null)} className="rounded border border-stone px-2 py-1 text-xs font-semibold text-ink hover:bg-sand">Cancel</button>
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => toggle(q)} disabled={busy === q.id}
+                        className="inline-flex items-center gap-1 rounded border border-stone px-2 py-1 text-xs font-semibold text-navy hover:bg-sand disabled:opacity-50">
+                        {busy === q.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : q.hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                        {q.hidden ? 'Show' : 'Hide'}
+                      </button>
+                      <button type="button" onClick={() => setConfirmDel(q.id)} disabled={busy === q.id} title="Delete this question"
+                        className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">
+                        <Trash2 className="h-3.5 w-3.5" />Delete
+                      </button>
+                    </>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
