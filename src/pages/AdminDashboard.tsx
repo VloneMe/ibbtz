@@ -4,8 +4,8 @@ import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog, GraduationCap, IdCard, XCircle, MessageSquareText, QrCode, Monitor, Eye, EyeOff, Inbox } from 'lucide-react';
-import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput, type TableQuestion, type SiteFeedback } from '@/services/galaApi';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog, GraduationCap, IdCard, XCircle, MessageSquareText, QrCode, Monitor, Eye, EyeOff, Inbox, HeartHandshake } from 'lucide-react';
+import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput, type TableQuestion, type SiteFeedback, type CommunityMember } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -151,6 +151,27 @@ export default function AdminDashboard() {
   const [showSeating, setShowSeating] = useState(true);
   const [showQuestions, setShowQuestions] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [showCommunity, setShowCommunity] = useState(false);
+  const [showThanks, setShowThanks] = useState(false);
+  const [sendingThanks, setSendingThanks] = useState(false);
+  const thanksDue = useMemo(() => rows.filter((r) => needsTable(r) && !r.thanks_sent_at).length, [rows]);
+  const thanksSent = useMemo(() => rows.filter((r) => r.thanks_sent_at).length, [rows]);
+  const sendThanks = async () => {
+    setSendingThanks(true); setError(null); setNotice(null);
+    try {
+      let job = await adminApi.sendThanks();
+      setNotice(job.message);
+      while (job.running) {
+        await new Promise((ok) => setTimeout(ok, 4000));
+        job = await adminApi.thanksSendStatus();
+        setNotice(job.message);
+      }
+      if (job.stoppedForQuota || job.failed.length) { setNotice(null); setError(job.message); }
+      setShowThanks(false);
+    }
+    catch (err) { const e = err as ApiError; if (e.status === 401) setSignedIn(false); else setError(e.message); }
+    finally { setSendingThanks(false); await load(); }
+  };
   const updateRow = (row: GalaRegistration) => setRows((prev) => prev.map((x) => (x.id === row.id ? row : x)));
   const sendTables = async () => {
     setSendingTables(true); setError(null); setNotice(null);
@@ -304,6 +325,12 @@ export default function AdminDashboard() {
             <Button variant="outline" onClick={() => setShowFeedback((v) => !v)} className="btn-outline">
               <Inbox className="h-4 w-4 mr-2" />Feedback
             </Button>
+            <Button variant="outline" onClick={() => setShowCommunity((v) => !v)} className="btn-outline">
+              <Users className="h-4 w-4 mr-2" />Community
+            </Button>
+            <Button variant="outline" onClick={() => setShowThanks((v) => !v)} className="btn-outline">
+              <HeartHandshake className="h-4 w-4 mr-2" />Thank-you email
+            </Button>
             <Button variant="outline" onClick={() => { setShowTables((v) => !v); setShowReminder(false); setShowGuestForm(false); setNotice(null); }} className="btn-outline">
               <Armchair className="h-4 w-4 mr-2" />Table numbers
             </Button>
@@ -323,6 +350,33 @@ export default function AdminDashboard() {
           </div>
         </motion.div>
 
+        {showThanks && (
+          <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-navy">Thank-you email</h2>
+                <p className="mt-1 text-sm text-ink-muted">Angel Mbogoro&rsquo;s thank-you for joining us yesterday, with two personal links: <strong>Share your perspective</strong> (ibbplus.com/feedback) and <strong>Join the IBB+ Community</strong> (ibbplus.com/community). Both pages fill in the guest&rsquo;s details for them. It goes to every paid or invited guest who did not decline, once each.{' '}
+                  <a href={adminApi.thanksPreviewUrl()} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold text-navy hover:underline">Preview email <ExternalLink className="h-3.5 w-3.5" /></a>
+                </p>
+              </div>
+              <button type="button" onClick={() => setShowThanks(false)} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
+            </div>
+            <dl className="mt-5 grid grid-cols-2 gap-3 sm:max-w-md">
+              {([['Still to send', thanksDue], ['Already sent', thanksSent]] as const).map(([label, n]) => (
+                <div key={label} className="rounded-sm bg-sand/60 px-4 py-3"><dt className="text-xs text-ink-muted">{label}</dt><dd className="font-display text-2xl font-semibold tabular-nums text-navy">{n}</dd></div>
+              ))}
+            </dl>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <Button onClick={sendThanks} disabled={sendingThanks || thanksDue === 0} className="btn-primary">
+                {sendingThanks ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Send className="h-4 w-4 mr-2" />}
+                {sendingThanks ? 'Sending… keep this page open' : `Send thank-you email to ${thanksDue}`}
+              </Button>
+              <Button variant="outline" onClick={() => setShowThanks(false)} className="btn-outline">Cancel</Button>
+              <span className="text-xs text-ink-muted">Sending starts as soon as you click. Each guest gets it once; if the daily email limit stops it, click again later to send to the rest.</span>
+            </div>
+          </motion.div>
+        )}
+        {showCommunity && <CommunityPanel onClose={() => setShowCommunity(false)} onAuthLost={() => setSignedIn(false)} />}
         {showFeedback && <FeedbackPanel onClose={() => setShowFeedback(false)} onAuthLost={() => setSignedIn(false)} />}
         {showQuestions && <QuestionsPanel onClose={() => setShowQuestions(false)} onAuthLost={() => setSignedIn(false)} />}
 
@@ -889,6 +943,86 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
         <Button type="button" variant="outline" onClick={onCancel} className="btn-outline">Cancel</Button>
       </div>
     </motion.form>
+  );
+}
+
+/** IBB+ Community sign-ups from ibbplus.com/community (each one is also emailed to the Secretariat). */
+function CommunityPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLost: () => void }) {
+  const [list, setList] = useState<CommunityMember[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState<number | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const authLost = useRef(onAuthLost);
+  useEffect(() => { authLost.current = onAuthLost; }, [onAuthLost]);
+  const refresh = useCallback(async () => {
+    try { const res = await adminApi.community(); setList(res.data); setErr(null); }
+    catch (e) { if ((e as ApiError).status === 401) authLost.current(); else setErr((e as ApiError).message); }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => { void refresh(); }, 30000);
+    return () => clearInterval(t);
+  }, [refresh]);
+  const remove = async (id: number) => {
+    setBusy(id);
+    try { await adminApi.deleteCommunityMember(id); setConfirmDel(null); await refresh(); }
+    catch (e) { if ((e as ApiError).status === 401) onAuthLost(); else setErr((e as ApiError).message); }
+    finally { setBusy(null); }
+  };
+  return (
+    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="font-display text-xl font-semibold text-navy">IBB+ Community</h2>
+          <p className="mt-1 text-sm text-ink-muted">Everyone who registered at <a href="/community" target="_blank" rel="noreferrer" className="font-semibold text-navy hover:underline">ibbplus.com/community</a>, newest first. Each sign-up is also emailed to the Secretariat; replying to that email goes straight to the person. Signing up again with the same email updates their details.</p>
+        </div>
+        <button type="button" onClick={onClose} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <p className="text-sm font-semibold text-navy">{list ? `${list.length} member${list.length === 1 ? '' : 's'}` : 'Loading…'}</p>
+        {list && list.length > 0 && (
+          <a href={adminApi.communityCsvUrl()} download className="inline-flex items-center gap-1.5 rounded border border-navy px-3 py-1.5 text-sm font-semibold text-navy hover:bg-sand"><Download className="h-3.5 w-3.5" />Export CSV</a>
+        )}
+      </div>
+      {err && <p className="mt-3 text-sm text-red-700">{err}</p>}
+      {list && list.length > 0 && (
+        <ul className="mt-3 max-h-[32rem] divide-y divide-stone overflow-y-auto rounded-sm border border-stone">
+          {list.map((m) => (
+            <li key={m.id} className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-ink">{m.name} <span className="font-normal text-ink-muted">· {m.role}, {m.organisation}</span>
+                  {m.emailed_at
+                    ? <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 text-xs font-normal text-green-800">Emailed</span>
+                    : <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-normal text-amber-800" title={m.email_error || ''}>Email not sent</span>}
+                </p>
+                <p className="mt-0.5 text-xs text-ink-muted">
+                  <a href={`mailto:${m.email}`} className="text-navy hover:underline">{m.email}</a> · <a href={`tel:${m.phone}`} className="text-navy hover:underline">{m.phone}</a> · {new Date(m.updated_at || m.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{m.updated_at ? ' (updated)' : ''}
+                </p>
+                {m.interests && <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{m.interests}</p>}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {confirmDel === m.id ? (
+                  <>
+                    <span className="text-xs text-red-700">Delete for good?</span>
+                    <button type="button" onClick={() => remove(m.id)} disabled={busy === m.id}
+                      className="inline-flex items-center gap-1 rounded border border-red-700 bg-red-700 px-2 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+                      {busy === m.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}Delete
+                    </button>
+                    <button type="button" onClick={() => setConfirmDel(null)} className="rounded border border-stone px-2 py-1 text-xs font-semibold text-ink hover:bg-sand">Cancel</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDel(m.id)} title="Delete this sign-up"
+                    className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
+                    <Trash2 className="h-3.5 w-3.5" />Delete
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list && list.length === 0 && <p className="mt-3 text-sm text-ink-muted">No sign-ups yet.</p>}
+    </motion.div>
   );
 }
 

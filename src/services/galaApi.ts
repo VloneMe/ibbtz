@@ -50,6 +50,8 @@ export interface GalaRegistration {
   table_label: string | null;
   table_sent_label: string | null;
   table_final_at: string | null;
+  thanks_sent_at?: string | null;
+  thanks_status?: string | null;
   table_sent_at: string | null;
   table_status: string | null;
   replaced_from: string | null;
@@ -64,6 +66,11 @@ export interface GalaRegistration {
 
 export interface TableQuestion {
   id: number; question: string; hidden: number; created_at: string;
+}
+
+export interface CommunityMember {
+  id: number; name: string; email: string; phone: string; organisation: string; role: string; interests: string | null;
+  emailed_at: string | null; email_error: string | null; created_at: string; updated_at: string | null;
 }
 
 export interface SiteFeedback {
@@ -198,6 +205,12 @@ export const adminApi = {
   feedback: () => request<{ success: true; data: SiteFeedback[] }>('/admin/feedback', {}, true),
   deleteFeedback: (id: number) => request<{ success: true }>(`/admin/feedback/${id}`, { method: 'DELETE' }, true),
   feedbackCsvUrl: () => `${API_BASE}/admin/feedback.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
+  community: () => request<{ success: true; data: CommunityMember[] }>('/admin/community', {}, true),
+  deleteCommunityMember: (id: number) => request<{ success: true }>(`/admin/community/${id}`, { method: 'DELETE' }, true),
+  communityCsvUrl: () => `${API_BASE}/admin/community.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
+  sendThanks: () => request<TableJob>('/admin/thanks/send', { method: 'POST' }, true),
+  thanksSendStatus: () => request<TableJob>('/admin/thanks/send-status', {}, true),
+  thanksPreviewUrl: () => `${API_BASE}/admin/thanks/preview?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   qrTables: () => request<{ success: true; tables: string[] }>('/admin/qr-tables', {}, true),
   qrSheetUrl: () => `${API_BASE}/admin/qr-sheet?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   csvUrl: () => `${API_BASE}/admin/registrations.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,

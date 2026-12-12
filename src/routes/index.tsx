@@ -4,6 +4,7 @@ import Home from '../pages/Home'
 import About from '../pages/About'
 import Contact from '../pages/Contact'
 import Feedback from '../pages/Feedback'
+import Community from '../pages/Community'
 // import Events from '../pages/Events'
 import Gallery from '../pages/Gallery'
 import GalaRegistration from '../pages/GalaRegistration'
@@ -42,6 +43,10 @@ export const router = createBrowserRouter([
       {
         path: 'feedback',
         element: <Feedback />,
+      },
+      {
+        path: 'community',
+        element: <Community />,
       },
       {
         path: 'articles',

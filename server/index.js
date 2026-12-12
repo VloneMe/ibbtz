@@ -12,6 +12,7 @@ import { sendTableEmail, buildTableEmail, normaliseTable, needsTable } from './t
 import { youthPlaces, ID_MAX_BYTES, sniffIdFile, youthFormPage, youthReceivedPage, youthAlreadyAppliedPage, youthFullPage, sendYouthReceivedEmail, sendYouthDeclinedEmail } from './youth.js';
 import { askPage, askThanksPage, screenPage, allQuestionsPage, qrSheetPage, validateQuestion } from './ask.js';
 import { validateFeedback, sendFeedbackEmail, FEEDBACK_TYPES } from './feedback.js';
+import { validateCommunity, sendCommunityEmail, buildThankYouEmail, sendThankYouEmail } from './community.js';
 import { guestFormPage, guestLinkInactivePage, guestAlreadyListedPage } from './guestForm.js';
 import { sendInvitationEmail, buildInvitationPage, inactiveInvitationPage, qrPng, newInviteToken, isInviteToken } from './invitation.js';
 
@@ -111,6 +112,10 @@ const isYouth = (r) => r.category === 'youth';
 /** Whether someone's invitation is live: paid or invited, and (for Youth Leaders) approved. */
 const invitationActive = (r) => Boolean((r.paid_at || r.complimentary) && (!isYouth(r) || r.youth_status === 'approved'));
 for (const [col, type] of [['replaced_from', 'TEXT'], ['replaced_at', 'TEXT']]) {
+  if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
+}
+// Post-event thank-you email (sent once per guest).
+for (const [col, type] of [['thanks_sent_at', 'TEXT'], ['thanks_status', 'TEXT']]) {
   if (!columns.includes(col)) db.exec(`ALTER TABLE gala_registrations ADD COLUMN ${col} ${type}`);
 }
 
@@ -927,6 +932,95 @@ app.get('/api/admin/feedback.csv', requireAdmin, (_req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="ibb-feedback-${new Date().toISOString().slice(0, 10)}.csv"`);
   res.send('\ufeff' + csv);
+});
+
+// ---------------------------------------------------------------------------
+// IBB+ Community sign-ups (ibbplus.com/community) and the post-event thank-you email.
+// ---------------------------------------------------------------------------
+db.exec(`CREATE TABLE IF NOT EXISTS community_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, phone TEXT NOT NULL, organisation TEXT NOT NULL,
+  role TEXT NOT NULL, interests TEXT, registration_id INTEGER, emailed_at TEXT, email_error TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')), updated_at TEXT)`);
+const findMemberStmt = db.prepare(`SELECT id FROM community_members WHERE email = ?`);
+const upsertMemberStmt = db.prepare(`INSERT INTO community_members (name, email, phone, organisation, role, interests, registration_id)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+  ON CONFLICT(email) DO UPDATE SET name = ?1, phone = ?3, organisation = ?4, role = ?5, interests = ?6,
+    registration_id = COALESCE(?7, registration_id), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+  RETURNING *`);
+const memberEmailedStmt = db.prepare(`UPDATE community_members SET emailed_at = ?, email_error = ? WHERE id = ?`);
+const allMembersStmt = db.prepare(`SELECT * FROM community_members ORDER BY COALESCE(updated_at, created_at) DESC, id DESC`);
+const deleteMemberStmt = db.prepare(`DELETE FROM community_members WHERE id = ?`);
+
+// Fills in the community and feedback forms for guests who open them from their personal email link.
+app.get('/api/guest-prefill', rateLimit({ windowMs: 60_000, max: 60 }), (req, res) => {
+  const reg = activeInvite(String(req.query.t || ''));
+  if (!reg) return res.status(404).json({ success: false, message: 'Not found' });
+  noStore(res).json({ success: true, data: { name: reg.full_name, email: reg.email, phone: reg.phone || '', organisation: reg.organisation || '', role: reg.job_title || '' } });
+});
+app.post('/api/community', rateLimit({ windowMs: 10 * 60_000, max: 10 }), async (req, res) => {
+  if (req.body?.website) return res.json({ success: true }); // bot trap
+  const { values, errors } = validateCommunity(req.body);
+  if (Object.keys(errors).length) return res.status(422).json({ success: false, message: Object.values(errors)[0], errors });
+  const reg = req.body?.t ? activeInvite(String(req.body.t)) : null;
+  const existed = Boolean(findMemberStmt.get(values.email));
+  const m = upsertMemberStmt.get(values.name, values.email, values.phone, values.organisation, values.role, values.interests || null, reg?.id ?? null);
+  const sent = await sendCommunityEmail(m, { updated: existed });
+  memberEmailedStmt.run(sent.ok ? new Date().toISOString() : null, sent.ok ? null : sent.error, m.id);
+  if (!sent.ok) console.warn(`[community] ${m.id} saved but email failed: ${sent.error}`);
+  res.status(201).json({ success: true, updated: existed });
+});
+app.get('/api/admin/community', requireAdmin, (_req, res) => noStore(res).json({ success: true, data: allMembersStmt.all() }));
+app.delete('/api/admin/community/:id', requireAdmin, (req, res) => {
+  const r = deleteMemberStmt.run(Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ success: false, message: 'Not found' });
+  res.json({ success: true });
+});
+app.get('/api/admin/community.csv', requireAdmin, (_req, res) => {
+  const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cols = ['created_at', 'updated_at', 'name', 'email', 'phone', 'organisation', 'role', 'interests'];
+  const csv = [cols.join(','), ...allMembersStmt.all().map((m) => cols.map((c) => esc(m[c])).join(','))].join('\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="ibb-community-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send('\ufeff' + csv);
+});
+
+// Thank-you email: everyone whose invitation was live and who did not decline, once each.
+const thanksDue = (r) => invitationActive(r) && r.rsvp_status !== 'declined' && r.email && !r.thanks_sent_at;
+const thanksStmt = db.prepare(`UPDATE gala_registrations SET thanks_sent_at = ?, thanks_status = ? WHERE id = ?`);
+let thanksJob = { running: false, total: 0, sent: 0, failed: [], stoppedForQuota: false, startedAt: null, finishedAt: null };
+function thanksJobMessage() {
+  const j = thanksJob, parts = [];
+  if (j.running) parts.push(`Sending thank-you emails: ${j.sent} of ${j.total} sent so far`);
+  else parts.push(`Thank-you email sent to ${j.sent} of ${j.total} guest${j.total === 1 ? '' : 's'}`);
+  if (j.stoppedForQuota) parts.push('Stopped because the daily email limit was reached. Press the button again once the limit resets or the plan is upgraded; only guests not yet emailed will get it');
+  else if (j.failed.length) parts.push(`${j.failed.length} failed: ${j.failed.slice(0, 5).join('; ')}${j.failed.length > 5 ? '…' : ''}`);
+  return parts.join('. ') + '.';
+}
+app.post('/api/admin/thanks/send', requireAdmin, rateLimit({ windowMs: 60_000, max: 6 }), (_req, res) => {
+  if (thanksJob.running) return res.status(202).json({ success: true, ...thanksJob, message: thanksJobMessage() });
+  const due = listStmt.all().filter(thanksDue);
+  thanksJob = { running: due.length > 0, total: due.length, sent: 0, failed: [], stoppedForQuota: false, startedAt: new Date().toISOString(), finishedAt: null };
+  if (!due.length) return res.json({ success: true, ...thanksJob, message: 'Everyone has already been sent the thank-you email.' });
+  (async () => {
+    try {
+      for (const reg of due) {
+        if (getStmt.get(reg.id)?.thanks_sent_at) continue;
+        const r = await sendThankYouEmail(reg);
+        thanksStmt.run(r.ok ? new Date().toISOString() : null, r.ok ? 'sent' : `failed: ${r.error}`.slice(0, 300), reg.id);
+        if (r.ok) thanksJob.sent++;
+        else if (isQuotaError(r.error)) { thanksJob.stoppedForQuota = true; thanksJob.failed.push(`${reg.reference}: ${r.error}`); break; }
+        else thanksJob.failed.push(`${reg.reference}: ${r.error}`);
+        await new Promise((ok) => setTimeout(ok, 600));
+      }
+    } catch (err) { thanksJob.failed.push(String(err?.message || err)); }
+    finally { thanksJob.running = false; thanksJob.finishedAt = new Date().toISOString(); console.log(`[thanks] bulk send done: ${thanksJobMessage()}`); }
+  })();
+  res.status(202).json({ success: true, ...thanksJob, message: thanksJobMessage() });
+});
+app.get('/api/admin/thanks/send-status', requireAdmin, (_req, res) => res.json({ success: true, ...thanksJob, message: thanksJobMessage() }));
+app.get('/api/admin/thanks/preview', requireAdmin, (_req, res) => {
+  const sample = listStmt.all().find((r) => invitationActive(r) && r.rsvp_status !== 'declined') || { id: 0, full_name: 'Sample Guest', invite_token: '' };
+  noStore(res).type('html').send(buildThankYouEmail(sample).html);
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ success: false, message: 'Not found' }));

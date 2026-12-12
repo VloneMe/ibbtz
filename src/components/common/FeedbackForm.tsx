@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { guestPrefill } from '@/services/communityApi';
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { motion } from 'framer-motion';
@@ -67,6 +69,15 @@ export default function FeedbackForm({
     },
     mode: 'onSubmit'
   });
+
+  // Opened from the thank-you email (?t=...): fill in the guest's name and email, and assume event feedback.
+  const [params] = useSearchParams();
+  const token = params.get('t');
+  useEffect(() => {
+    let live = true;
+    guestPrefill(token).then((p) => { if (live && p) reset({ name: p.name, email: p.email, type: 'event', message: '' }); });
+    return () => { live = false; };
+  }, [token, reset]);
 
   // Form submission handler using React Hook Form
   const onSubmitForm = async (data: FeedbackFormData) => {

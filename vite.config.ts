@@ -29,6 +29,8 @@ export default defineConfig({
       '/api/health': { target: 'http://localhost:5091', changeOrigin: true },
       '/api/questions': { target: 'http://localhost:5091', changeOrigin: true },
       '/api/feedback': { target: 'http://localhost:5091', changeOrigin: true },
+      '/api/community': { target: 'http://localhost:5091', changeOrigin: true },
+      '/api/guest-prefill': { target: 'http://localhost:5091', changeOrigin: true },
       // Server-rendered pages: personal invitations, guest link and Youth Leader applications
       '/invite/': { target: 'http://localhost:5091', changeOrigin: true },
       '/rsvp/': { target: 'http://localhost:5091', changeOrigin: true },
