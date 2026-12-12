@@ -10,7 +10,8 @@ const benefits = [
   'Access to exclusive networking and partnership opportunities with key stakeholders.',
 ];
 
-const SponsorshipSection = ({ onBecomeSponsor }: { onBecomeSponsor: () => void }) => (
+// Pass onBecomeSponsor to show the "Become a sponsor" button (hidden while the sponsor form has no working backend).
+const SponsorshipSection = ({ onBecomeSponsor }: { onBecomeSponsor?: () => void }) => (
   <section className="section bg-sand" aria-labelledby="sponsor-title">
     <Container>
       <div className="grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-16">
@@ -33,7 +34,7 @@ const SponsorshipSection = ({ onBecomeSponsor }: { onBecomeSponsor: () => void }
               </li>
             ))}
           </ul>
-          <button type="button" onClick={onBecomeSponsor} className="btn-primary mt-8">Become a sponsor</button>
+          {onBecomeSponsor && <button type="button" onClick={onBecomeSponsor} className="btn-primary mt-8">Become a sponsor</button>}
         </Reveal>
       </div>
     </Container>

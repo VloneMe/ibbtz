@@ -1,6 +1,4 @@
-import { useState } from 'react';
 import AdvancedSEO from '@/components/common/AdvancedSEO';
-import SponsorModal from '@/components/common/SponsorModal';
 import { seoConfig, generateStructuredData } from '@/config/seo';
 import {
   HeroSection, AboutSection, EditionSection, WhatWeDoSection, AudienceSection,
@@ -8,8 +6,6 @@ import {
 } from '@/components/home';
 
 const Home = () => {
-  const [sponsorOpen, setSponsorOpen] = useState(false);
-  const openSponsor = () => setSponsorOpen(true);
   const structuredData = [
     generateStructuredData('organization'),
     generateStructuredData('event'),
@@ -28,18 +24,17 @@ const Home = () => {
         structuredData={structuredData}
         canonicalUrl={seoConfig.pages.home.url}
       />
-      <HeroSection onBecomeSponsor={openSponsor} />
+      <HeroSection />
       <AboutSection />
       <EditionSection />
       <WhatWeDoSection />
       <AudienceSection />
       <GalaCallout />
       <ArticleFeature />
-      <SponsorshipSection onBecomeSponsor={openSponsor} />
+      <SponsorshipSection />
       <PartnersSection />
       <FAQSection />
       <ContactStrip />
-      <SponsorModal isOpen={sponsorOpen} onClose={() => setSponsorOpen(false)} />
     </>
   );
 };

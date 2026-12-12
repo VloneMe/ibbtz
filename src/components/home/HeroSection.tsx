@@ -10,7 +10,8 @@ const stats = [
   { value: '2019', label: 'First breakfast' },
 ];
 
-const HeroSection = ({ onBecomeSponsor }: { onBecomeSponsor: () => void }) => (
+// Pass onBecomeSponsor to show the "Become a sponsor" button (hidden while the sponsor form has no working backend).
+const HeroSection = ({ onBecomeSponsor }: { onBecomeSponsor?: () => void }) => (
   <section className="relative isolate overflow-hidden bg-navy-deep text-white" aria-labelledby="hero-title">
     <img src={hero} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover object-center" fetchPriority="high" />
     <div className="absolute inset-0 bg-gradient-to-r from-navy-deep via-navy-deep/85 to-navy-deep/35" />
@@ -28,7 +29,7 @@ const HeroSection = ({ onBecomeSponsor }: { onBecomeSponsor: () => void }) => (
         <Link to="/award" className="btn-gold">
           Register for the Impact Business Awards <ArrowRight className="h-4 w-4" />
         </Link>
-        <button type="button" onClick={onBecomeSponsor} className="btn-outline-light">Become a sponsor</button>
+        {onBecomeSponsor && <button type="button" onClick={onBecomeSponsor} className="btn-outline-light">Become a sponsor</button>}
       </div>
     </Container>
 
