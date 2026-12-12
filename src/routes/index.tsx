@@ -5,7 +5,6 @@ import About from '../pages/About'
 import Contact from '../pages/Contact'
 import Feedback from '../pages/Feedback'
 // import Events from '../pages/Events'
-import EventDetail from '../pages/EventDetail'
 import Gallery from '../pages/Gallery'
 import GalaRegistration from '../pages/GalaRegistration'
 import Articles from '../pages/Articles'
@@ -30,10 +29,8 @@ export const router = createBrowserRouter([
       //   path: 'ibb',
       //   element: <Events />,
       // },
-      {
-        path: 'event/:id',
-        element: <EventDetail />,
-      },
+      // The old event pages loaded from an API that no longer exists, so old links go to the home page.
+      { path: 'event/:id', element: <Navigate to="/" replace /> },
       {
         path: 'gallery',
         element: <Gallery />,

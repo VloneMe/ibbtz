@@ -1,9 +1,6 @@
-import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Facebook, Twitter, Linkedin, Instagram, Youtube, Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { Facebook, Twitter, Linkedin, Instagram, Youtube } from 'lucide-react';
 import { Logo } from './Logo';
-import { newsletterApi } from '@/services/newsletterApi';
 import { socialLinks } from '@/data/socialLinks';
 
 const icons = { Facebook, Twitter, Linkedin, Instagram, Youtube } as const;
@@ -24,27 +21,6 @@ const related = [
 ];
 
 const Footer = () => {
-  const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-
-  const subscribe = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!email.trim()) { toast.error('Please enter an email address'); return; }
-    setBusy(true);
-    try {
-      const res = await newsletterApi.subscribeToNewsletter({ email: email.trim() });
-      if (res.success || (res.code === 'VALIDATION_ERROR' && res.details?.currentStatus === 'subscribed')) {
-        setDone(true); setEmail('');
-        toast.success(res.success ? 'Subscribed. Thank you.' : 'You are already subscribed.');
-      } else {
-        toast.warning(res.error || res.message || 'Could not subscribe right now.');
-      }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || err?.response?.data?.message || 'Could not subscribe. Please try again.');
-    } finally { setBusy(false); }
-  };
-
   return (
     <footer className="border-t border-stone bg-ivory">
       <div className="mx-auto max-w-7xl px-5 py-14 sm:px-8 lg:px-10 lg:py-16">
@@ -68,7 +44,7 @@ const Footer = () => {
             </ul>
           </div>
 
-          <div className="grid gap-10 sm:grid-cols-3 lg:col-span-5">
+          <div className="grid gap-10 sm:grid-cols-3 lg:col-span-8">
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-ink">Navigate</h3>
               <ul className="mt-4 space-y-2.5">
@@ -91,19 +67,6 @@ const Footer = () => {
             </div>
           </div>
 
-          <div className="lg:col-span-3">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.18em] text-ink">Newsletter</h3>
-            <p className="mt-4 text-sm leading-relaxed text-ink-muted">Dates, themes and speakers for upcoming editions.</p>
-            {done ? (
-              <p className="mt-4 text-sm font-semibold text-navy">Thank you. You're on the list.</p>
-            ) : (
-              <form onSubmit={subscribe} className="mt-4 flex flex-col gap-2 sm:flex-row lg:flex-col">
-                <label htmlFor="footer-email" className="sr-only">Email address</label>
-                <input id="footer-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className="field" />
-                <button type="submit" disabled={busy} className="btn-primary shrink-0">{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Subscribe'}</button>
-              </form>
-            )}
-          </div>
         </div>
 
         <div className="mt-12 flex flex-col gap-3 border-t border-stone pt-6 text-sm text-ink-muted sm:flex-row sm:items-center sm:justify-between">
