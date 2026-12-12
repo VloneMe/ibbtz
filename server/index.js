@@ -11,6 +11,7 @@ import { sendReminderEmail, buildReminderEmail } from './reminder.js';
 import { sendTableEmail, buildTableEmail, normaliseTable, needsTable } from './tableEmail.js';
 import { youthPlaces, ID_MAX_BYTES, sniffIdFile, youthFormPage, youthReceivedPage, youthAlreadyAppliedPage, youthFullPage, sendYouthReceivedEmail, sendYouthDeclinedEmail } from './youth.js';
 import { askPage, askThanksPage, screenPage, allQuestionsPage, qrSheetPage, validateQuestion } from './ask.js';
+import { validateFeedback, sendFeedbackEmail, FEEDBACK_TYPES } from './feedback.js';
 import { guestFormPage, guestLinkInactivePage, guestAlreadyListedPage } from './guestForm.js';
 import { sendInvitationEmail, buildInvitationPage, inactiveInvitationPage, qrPng, newInviteToken, isInviteToken } from './invitation.js';
 
@@ -890,6 +891,42 @@ app.delete('/api/admin/questions/:id', requireAdmin, rateLimit({ windowMs: 60_00
 app.get('/api/admin/qr-tables', requireAdmin, (_req, res) => res.json({ success: true, tables: seatingTables() }));
 app.get('/api/admin/qr-sheet', requireAdmin, async (_req, res) => {
   noStore(res).type('html').send(await qrSheetPage());
+});
+
+// ---------------------------------------------------------------------------
+// Website feedback (ibbplus.com/feedback): saved here and emailed to the Secretariat.
+// ---------------------------------------------------------------------------
+db.exec(`CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, email TEXT NOT NULL, type TEXT NOT NULL, message TEXT NOT NULL,
+  emailed_at TEXT, email_error TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`);
+const addFeedbackStmt = db.prepare(`INSERT INTO feedback (name, email, type, message) VALUES (?, ?, ?, ?) RETURNING *`);
+const feedbackEmailedStmt = db.prepare(`UPDATE feedback SET emailed_at = ?, email_error = ? WHERE id = ?`);
+const allFeedbackStmt = db.prepare(`SELECT * FROM feedback ORDER BY id DESC`);
+const deleteFeedbackStmt = db.prepare(`DELETE FROM feedback WHERE id = ?`);
+
+app.post('/api/feedback', rateLimit({ windowMs: 10 * 60_000, max: 10 }), async (req, res) => {
+  if (req.body?.website) return res.json({ success: true, message: 'Thank you for your feedback.' }); // bot trap
+  const { values, errors } = validateFeedback(req.body);
+  if (Object.keys(errors).length) return res.status(422).json({ success: false, message: Object.values(errors)[0], errors });
+  const fb = addFeedbackStmt.get(values.name, values.email, values.type, values.message);
+  const sent = await sendFeedbackEmail(fb);
+  feedbackEmailedStmt.run(sent.ok ? new Date().toISOString() : null, sent.ok ? null : sent.error, fb.id);
+  if (!sent.ok) console.warn(`[feedback] ${fb.id} saved but email failed: ${sent.error}`);
+  res.status(201).json({ success: true, message: 'Thank you for your feedback! We truly appreciate you taking the time to share your thoughts with us.' });
+});
+app.get('/api/admin/feedback', requireAdmin, (_req, res) => noStore(res).json({ success: true, data: allFeedbackStmt.all() }));
+app.delete('/api/admin/feedback/:id', requireAdmin, (req, res) => {
+  const r = deleteFeedbackStmt.run(Number(req.params.id));
+  if (!r.changes) return res.status(404).json({ success: false, message: 'Feedback not found' });
+  res.json({ success: true });
+});
+app.get('/api/admin/feedback.csv', requireAdmin, (_req, res) => {
+  const esc = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cols = ['created_at', 'name', 'email', 'type', 'message', 'emailed_at'];
+  const csv = [cols.join(','), ...allFeedbackStmt.all().map((f) => cols.map((c) => (c === 'type' ? FEEDBACK_TYPES[f.type] || f.type : f[c])).map(esc).join(','))].join('\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="ibb-feedback-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send('\ufeff' + csv);
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ success: false, message: 'Not found' }));

@@ -66,6 +66,10 @@ export interface TableQuestion {
   id: number; question: string; hidden: number; created_at: string;
 }
 
+export interface SiteFeedback {
+  id: number; name: string; email: string; type: string; message: string; emailed_at: string | null; email_error: string | null; created_at: string;
+}
+
 export interface TableJob {
   success: boolean; running: boolean; total: number; sent: number; failed: string[]; stoppedForQuota: boolean; message: string;
 }
@@ -191,6 +195,9 @@ export const adminApi = {
   setQuestionHidden: (id: number, hidden: boolean) =>
     request<{ success: true }>(`/admin/questions/${id}/hidden`, { method: 'POST', body: JSON.stringify({ hidden }) }, true),
   deleteQuestion: (id: number) => request<{ success: true }>(`/admin/questions/${id}`, { method: 'DELETE' }, true),
+  feedback: () => request<{ success: true; data: SiteFeedback[] }>('/admin/feedback', {}, true),
+  deleteFeedback: (id: number) => request<{ success: true }>(`/admin/feedback/${id}`, { method: 'DELETE' }, true),
+  feedbackCsvUrl: () => `${API_BASE}/admin/feedback.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   qrTables: () => request<{ success: true; tables: string[] }>('/admin/qr-tables', {}, true),
   qrSheetUrl: () => `${API_BASE}/admin/qr-sheet?token=${encodeURIComponent(adminAuth.getToken() || '')}`,
   csvUrl: () => `${API_BASE}/admin/registrations.csv?token=${encodeURIComponent(adminAuth.getToken() || '')}`,

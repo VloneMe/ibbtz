@@ -4,8 +4,8 @@ import { Container } from '../common/Container';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog, GraduationCap, IdCard, XCircle, MessageSquareText, QrCode, Monitor, Eye, EyeOff } from 'lucide-react';
-import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput, type TableQuestion } from '@/services/galaApi';
+import { Lock, LogOut, RefreshCw, Download, Search, Trash2, Loader2, Users, AlertCircle, Mail, MailCheck, MailX, CheckCircle2, BadgeCheck, Clock, Undo2, Send, UserPlus, X, Gift, Copy, Link2, BellRing, ExternalLink, Armchair, Check, Pencil, UserCog, GraduationCap, IdCard, XCircle, MessageSquareText, QrCode, Monitor, Eye, EyeOff, Inbox } from 'lucide-react';
+import { adminApi, adminAuth, ApiError, type GalaRegistration, type GalaStats, type GuestInput, type TableQuestion, type SiteFeedback } from '@/services/galaApi';
 import { GALA_QUESTIONS, OTHER, parseInterests } from '@/data/galaQuestions';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -150,6 +150,7 @@ export default function AdminDashboard() {
   const [sendingTables, setSendingTables] = useState(false);
   const [showSeating, setShowSeating] = useState(true);
   const [showQuestions, setShowQuestions] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const updateRow = (row: GalaRegistration) => setRows((prev) => prev.map((x) => (x.id === row.id ? row : x)));
   const sendTables = async () => {
     setSendingTables(true); setError(null); setNotice(null);
@@ -300,6 +301,9 @@ export default function AdminDashboard() {
             <Button variant="outline" onClick={() => setShowQuestions((v) => !v)} className="btn-outline">
               <MessageSquareText className="h-4 w-4 mr-2" />Questions
             </Button>
+            <Button variant="outline" onClick={() => setShowFeedback((v) => !v)} className="btn-outline">
+              <Inbox className="h-4 w-4 mr-2" />Feedback
+            </Button>
             <Button variant="outline" onClick={() => { setShowTables((v) => !v); setShowReminder(false); setShowGuestForm(false); setNotice(null); }} className="btn-outline">
               <Armchair className="h-4 w-4 mr-2" />Table numbers
             </Button>
@@ -319,6 +323,7 @@ export default function AdminDashboard() {
           </div>
         </motion.div>
 
+        {showFeedback && <FeedbackPanel onClose={() => setShowFeedback(false)} onAuthLost={() => setSignedIn(false)} />}
         {showQuestions && <QuestionsPanel onClose={() => setShowQuestions(false)} onAuthLost={() => setSignedIn(false)} />}
 
         {seating.over.length > 0 && (
@@ -884,6 +889,87 @@ function GuestForm({ onCancel, onDone, onAuthLost }: { onCancel: () => void; onD
         <Button type="button" variant="outline" onClick={onCancel} className="btn-outline">Cancel</Button>
       </div>
     </motion.form>
+  );
+}
+
+const FEEDBACK_TYPE_LABEL: Record<string, string> = { event: 'Event feedback', general: 'General feedback', service: 'Service feedback' };
+
+/** Feedback sent from ibbplus.com/feedback (each one is also emailed to the Secretariat). */
+function FeedbackPanel({ onClose, onAuthLost }: { onClose: () => void; onAuthLost: () => void }) {
+  const [list, setList] = useState<SiteFeedback[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState<number | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const authLost = useRef(onAuthLost);
+  useEffect(() => { authLost.current = onAuthLost; }, [onAuthLost]);
+  const refresh = useCallback(async () => {
+    try { const res = await adminApi.feedback(); setList(res.data); setErr(null); }
+    catch (e) { if ((e as ApiError).status === 401) authLost.current(); else setErr((e as ApiError).message); }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const t = setInterval(() => { void refresh(); }, 30000);
+    return () => clearInterval(t);
+  }, [refresh]);
+  const remove = async (id: number) => {
+    setBusy(id);
+    try { await adminApi.deleteFeedback(id); setConfirmDel(null); await refresh(); }
+    catch (e) { if ((e as ApiError).status === 401) onAuthLost(); else setErr((e as ApiError).message); }
+    finally { setBusy(null); }
+  };
+  return (
+    <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="mb-8 rounded-sm border border-gold/60 bg-white p-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h2 className="font-display text-xl font-semibold text-navy">Feedback from the website</h2>
+          <p className="mt-1 text-sm text-ink-muted">Everything sent from <a href="/feedback" target="_blank" rel="noreferrer" className="font-semibold text-navy hover:underline">ibbplus.com/feedback</a>, newest first. Each one is also emailed to the Secretariat; replying to that email goes straight to the sender.</p>
+        </div>
+        <button type="button" onClick={onClose} title="Close" className="p-1.5 rounded text-ink-muted hover:bg-sand"><X className="h-4 w-4" /></button>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <p className="text-sm font-semibold text-navy">{list ? `${list.length} message${list.length === 1 ? '' : 's'}` : 'Loading…'}</p>
+        {list && list.length > 0 && (
+          <a href={adminApi.feedbackCsvUrl()} download className="inline-flex items-center gap-1.5 rounded border border-navy px-3 py-1.5 text-sm font-semibold text-navy hover:bg-sand"><Download className="h-3.5 w-3.5" />Export CSV</a>
+        )}
+      </div>
+      {err && <p className="mt-3 text-sm text-red-700">{err}</p>}
+      {list && list.length > 0 && (
+        <ul className="mt-3 max-h-[32rem] divide-y divide-stone overflow-y-auto rounded-sm border border-stone">
+          {list.map((f) => (
+            <li key={f.id} className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-gold">
+                  {FEEDBACK_TYPE_LABEL[f.type] || f.type} · {new Date(f.created_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  {f.emailed_at
+                    ? <span className="ml-2 rounded bg-green-100 px-1.5 py-0.5 normal-case tracking-normal text-green-800">Emailed</span>
+                    : <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 normal-case tracking-normal text-amber-800" title={f.email_error || ''}>Email not sent</span>}
+                </p>
+                <p className="mt-1 text-sm font-semibold text-ink">{f.name} <a href={`mailto:${f.email}`} className="font-normal text-navy hover:underline">{f.email}</a></p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">{f.message}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {confirmDel === f.id ? (
+                  <>
+                    <span className="text-xs text-red-700">Delete for good?</span>
+                    <button type="button" onClick={() => remove(f.id)} disabled={busy === f.id}
+                      className="inline-flex items-center gap-1 rounded border border-red-700 bg-red-700 px-2 py-1 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50">
+                      {busy === f.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}Delete
+                    </button>
+                    <button type="button" onClick={() => setConfirmDel(null)} className="rounded border border-stone px-2 py-1 text-xs font-semibold text-ink hover:bg-sand">Cancel</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => setConfirmDel(f.id)} title="Delete this feedback"
+                    className="inline-flex items-center gap-1 rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50">
+                    <Trash2 className="h-3.5 w-3.5" />Delete
+                  </button>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list && list.length === 0 && <p className="mt-3 text-sm text-ink-muted">No feedback yet.</p>}
+    </motion.div>
   );
 }
 

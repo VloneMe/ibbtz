@@ -63,8 +63,7 @@ export default function FeedbackForm({
       name: '',
       email: '',
       type: '',
-      message: '',
-      eventId: '94d539b0-09fc-472c-bd94-d1c4715de85a'
+      message: ''
     },
     mode: 'onSubmit'
   });
@@ -99,7 +98,7 @@ export default function FeedbackForm({
             isSubmitted: true, 
             error: null, 
             successMessage: response.message || 'Thank you for your feedback! We truly appreciate you taking the time to share your thoughts with us. Your input helps us improve and serve you better.',
-            submissionId: response.data?.id || null
+            submissionId: null
           });
         } catch (apiError) {
           // If API fails, show error message
@@ -255,8 +254,6 @@ export default function FeedbackForm({
           )}
         </div>
 
-        {/* Event ID Field (Hidden) */}
-        <input type="hidden" {...register('eventId')} value="94d539b0-09fc-472c-bd94-d1c4715de85a" />
         
         {/* Message Field */}
         <div>

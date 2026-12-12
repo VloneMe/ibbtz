@@ -198,7 +198,7 @@ export function buildConfirmationEmail(reg) {
 }
 
 /** Sends one email through Resend. Returns { ok, id?, error? }; never throws. */
-export async function sendEmail({ to, subject, html, text, idempotencyKey }) {
+export async function sendEmail({ to, subject, html, text, idempotencyKey, replyTo }) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (!apiKey || !from) return { ok: false, error: 'Email not configured' };
@@ -210,7 +210,7 @@ export async function sendEmail({ to, subject, html, text, idempotencyKey }) {
         'Content-Type': 'application/json',
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
-      body: JSON.stringify({ from, to: [to], reply_to: process.env.EMAIL_REPLY_TO || CONTACT_EMAIL, subject, html, text }),
+      body: JSON.stringify({ from, to: [to], reply_to: replyTo || process.env.EMAIL_REPLY_TO || CONTACT_EMAIL, subject, html, text }),
       signal: AbortSignal.timeout(15_000),
     });
     const body = await res.json().catch(() => ({}));
